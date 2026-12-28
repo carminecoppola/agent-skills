@@ -29,19 +29,22 @@ class Client:
         )
         self.messages = queue.Queue()
         self.sequence = 0
-        self.diagnostics = []
         threading.Thread(target=self.read_diagnostics, daemon=True).start()
         threading.Thread(target=self.receive, daemon=True).start()
 
     def read_diagnostics(self):
         for line in self.process.stderr:
-            if '"level":"WARN"' not in line:
-                self.diagnostics[:] = [line.strip()]
+            pass
 
     def receive(self):
         try:
             for line in self.process.stdout:
-                self.messages.put(json.loads(line))
+                frame = json.loads(line)
+                if not isinstance(frame, dict) or not ("method" in frame or "id" in frame):
+                    return
+                self.messages.put(frame)
+        except (ValueError, OSError):
+            return
         finally:
             self.messages.put(None)
 
@@ -57,13 +60,13 @@ class Client:
     def next(self, timeout):
         message = self.messages.get(timeout=timeout)
         if message is None:
-            raise RuntimeError(self.diagnostics[-1] if self.diagnostics else "Codex disconnesso")
+            raise RuntimeError("Codex disconnected or invalid frame")
         if "method" in message and "id" in message:
             if message["method"] != "item/tool/call":
                 self.reply(message["id"], error={"code": -32601, "message": "Unsupported request"})
                 return {}
         if "error" in message:
-            raise RuntimeError(message["error"]["message"])
+            raise RuntimeError("Codex RPC failed")
         return message
 
     def reply(self, request, **payload):
@@ -339,5 +342,7 @@ def main():
 if __name__ == "__main__":
     try:
         sys.exit(main())
-    except (OSError, ValueError, RuntimeError, KeyError, queue.Empty) as error:
+    except (OSError, KeyError, TypeError, queue.Empty):
+        sys.exit("Controllo del budget non disponibile · verifica file e protocollo")
+    except (ValueError, RuntimeError) as error:
         sys.exit(f"Controllo del budget non disponibile · {error}")
