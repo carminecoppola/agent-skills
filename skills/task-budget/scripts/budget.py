@@ -10,6 +10,7 @@ import time
 from pathlib import Path
 
 from policy import Budget, percent
+from focused import Focused
 from record import Record, preview
 from summary import display, save_report
 
@@ -19,7 +20,8 @@ def report(*args):
 
 
 class Client:
-    def __init__(self):
+    def __init__(self, focused=None):
+        self.focused = focused
         self.process = subprocess.Popen(
             ["codex", "app-server", "--listen", "stdio://"],
             stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
@@ -57,12 +59,15 @@ class Client:
         if message is None:
             raise RuntimeError(self.diagnostics[-1] if self.diagnostics else "Codex disconnesso")
         if "method" in message and "id" in message:
-            reply = {"id": message["id"], "error": {"code": -32601, "message": "Unsupported request"}}
-            self.process.stdin.write(json.dumps(reply) + "\n")
-            self.process.stdin.flush()
+            if message["method"] != "item/tool/call":
+                self.reply(message["id"], error={"code": -32601, "message": "Unsupported request"})
         if "error" in message:
             raise RuntimeError(message["error"]["message"])
         return message
+
+    def reply(self, request, **payload):
+        self.process.stdin.write(json.dumps({"id": request, **payload}) + "\n")
+        self.process.stdin.flush()
 
     def call(self, method, params):
         request = self.send(method, params)
@@ -128,7 +133,8 @@ def run_turn(client, thread, budget, prompt, record=None):
                 if method == "thread/tokenUsage/updated":
                     usage = data["tokenUsage"]["total"]
                     if record:
-                        record.event("tokens", tokens=usage["totalTokens"])
+                        record.event("tokens", tokens=usage["totalTokens"],
+                                     input=usage["inputTokens"], output=usage["outputTokens"])
                 if record and method in ("item/started", "item/completed"):
                     record.item(data["item"])
             reason = None
@@ -146,6 +152,11 @@ def run_turn(client, thread, budget, prompt, record=None):
                         reason = str(error)
             if not stop and not reason and time.monotonic() >= deadline:
                 reason = "Nessun aggiornamento completo della quota per 30 secondi"
+            if method == "item/tool/call":
+                if stop or reason or not turn or data.get("threadId") != thread or data.get("turnId") != turn:
+                    client.reply(message["id"], error={"code": -32600, "message": "Inactive turn"})
+                else:
+                    handle_tool(client, message, record)
         if reason and not stop:
             if not turn:
                 raise RuntimeError("Cannot confirm active turn")
@@ -156,6 +167,21 @@ def run_turn(client, thread, budget, prompt, record=None):
             deadline = time.monotonic() + 10
         if stop and time.monotonic() >= deadline:
             raise RuntimeError("Interruption unconfirmed")
+
+
+def handle_tool(client, message, record):
+    data = message["params"]
+    try:
+        if not client.focused:
+            raise ValueError("No tools available")
+        text = client.focused.run(data["tool"], data["arguments"])
+        success = True
+    except (ValueError, OSError, TypeError, KeyError) as error:
+        text, success = str(error), False
+    if record and success and data["tool"] == "replace_block":
+        record.item({"type": "fileChange", "id": data["callId"], "status": "completed",
+                     "changes": [{"path": str(client.focused.target)}]})
+    client.reply(message["id"], result={"success": success, "contentItems": [{"type": "inputText", "text": text}]})
 
 
 def run_session(client, thread, budget, prompts, record=None):
@@ -192,6 +218,8 @@ def main():
     modes = parser.add_mutually_exclusive_group()
     modes.add_argument("--isolated", action="store_true", help="Usa solo il testo fornito, senza strumenti")
     modes.add_argument("--write", action="store_true", help="Consenti modifiche nel progetto corrente")
+    modes.add_argument("--edit-file", type=Path, help="Consenti una sola sostituzione nel file indicato")
+    parser.add_argument("--reference", type=Path, action="append", default=[], help="File di sola lettura per --edit-file")
     parser.add_argument("--plan", action="store_true", help="Mostra il piano senza generare token")
     parser.add_argument("--history", action="append", type=Path, help="Traccia precedente per la stima")
     parser.add_argument("--metrics", type=Path, help="Nuova traccia JSON senza prompt o percorsi")
@@ -205,6 +233,10 @@ def main():
         parser.error("--follow-up richiede un prompt iniziale")
     if args.check and args.plan:
         parser.error("--plan richiede un prompt")
+    if args.reference and not args.edit_file:
+        parser.error("--reference richiede --edit-file")
+    if args.edit_file and args.follow_up:
+        parser.error("--edit-file gestisce un solo turno")
     if (args.check or args.plan) and (args.metrics or args.checkpoint):
         parser.error("Le tracce richiedono una sessione attiva")
     paths = [path.resolve() for path in (args.report, args.metrics, args.checkpoint) if path]
@@ -215,7 +247,8 @@ def main():
     fraction = percent(args.percent)
     if not fraction:
         parser.error("La percentuale deve essere positiva")
-    client = Client()
+    focused = Focused(args.edit_file, args.reference) if args.edit_file else None
+    client = Client(focused)
     try:
         client.call("initialize", {
             "clientInfo": {"name": "task_budget", "version": "0.1.0", "title": "Task budget"},
@@ -223,7 +256,9 @@ def main():
         })
         client.send("initialized", {}, notify=True)
         settings = {"ephemeral": True}
-        if args.isolated:
+        if focused:
+            settings.update(focused.settings())
+        elif args.isolated:
             settings.update(
                 isolatedDynamicTools=True, dynamicTools=[], environments=[],
                 baseInstructions="Answer the user's self-contained request accurately and concisely.",
@@ -236,6 +271,8 @@ def main():
                         "features.plugins": False, "features.apps": False},
             )
         session = client.call("thread/start", settings)
+        if focused and session.get("isolatedDynamicTools") is not True:
+            raise ValueError("Codex did not confirm tool isolation")
         thread = session["thread"]["id"]
         initial = read_quota(client, thread)
         budget = Budget(initial, fraction)
@@ -247,7 +284,7 @@ def main():
                 save_report(args.report, budget, "check", None)
             return 0
         prompts = [args.prompt, *args.follow_up]
-        mode = "isolated" if args.isolated else "write" if args.write else "read"
+        mode = "focused" if focused else "isolated" if args.isolated else "write" if args.write else "read"
         preview(budget, prompts, mode, session["model"], args.history)
         if args.plan:
             if args.report:
@@ -264,6 +301,9 @@ def main():
             raise
         if record:
             record.event("finish", status=status, tokens=usage["totalTokens"] if usage else None)
+        if focused and not focused.changed:
+            report("Nessuna modifica applicata")
+            result = 2
         if args.report:
             save_report(args.report, budget, status, usage)
         return result

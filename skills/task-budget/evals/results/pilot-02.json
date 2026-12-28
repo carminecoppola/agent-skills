@@ -1,0 +1,109 @@
+{
+  "schema": 1,
+  "model": "gpt-6.2-sol",
+  "mode": "focused",
+  "budget": "5",
+  "planned": 1,
+  "events": [
+    {
+      "ms": 0,
+      "turn": 0,
+      "kind": "baseline",
+      "used": {
+        "primary": "13",
+        "secondary": "9"
+      }
+    },
+    {
+      "ms": 2,
+      "turn": 1,
+      "kind": "start"
+    },
+    {
+      "ms": 1926,
+      "turn": 1,
+      "kind": "tokens",
+      "tokens": 245,
+      "input": 231,
+      "output": 14
+    },
+    {
+      "ms": 1928,
+      "turn": 1,
+      "kind": "quota",
+      "windows": [
+        "primary",
+        "secondary"
+      ],
+      "used": {
+        "primary": "13",
+        "secondary": "9"
+      }
+    },
+    {
+      "ms": 9218,
+      "turn": 1,
+      "kind": "tokens",
+      "tokens": 1543,
+      "input": 1195,
+      "output": 348
+    },
+    {
+      "ms": 9220,
+      "turn": 1,
+      "kind": "quota",
+      "windows": [
+        "primary",
+        "secondary"
+      ],
+      "used": {
+        "primary": "13",
+        "secondary": "9"
+      }
+    },
+    {
+      "ms": 11011,
+      "turn": 1,
+      "kind": "tokens",
+      "tokens": 2913,
+      "input": 2507,
+      "output": 406
+    },
+    {
+      "ms": 11011,
+      "turn": 1,
+      "kind": "quota",
+      "windows": [
+        "primary",
+        "secondary"
+      ],
+      "used": {
+        "primary": "13",
+        "secondary": "9"
+      }
+    },
+    {
+      "ms": 11012,
+      "turn": 1,
+      "kind": "end",
+      "status": "completed"
+    },
+    {
+      "ms": 11564,
+      "turn": 1,
+      "kind": "read",
+      "used": {
+        "primary": "13",
+        "secondary": "9"
+      }
+    },
+    {
+      "ms": 11567,
+      "turn": 1,
+      "kind": "finish",
+      "status": "completed",
+      "tokens": 2913
+    }
+  ],
+  "verified": true
+}

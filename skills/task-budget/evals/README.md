@@ -27,12 +27,28 @@ One real repair of the quota update logic on macOS, Codex CLI 0.180.0-alpha.5.1,
 
 The thresholds were 10.7% and 12.6% used. All four notifications arrived before turn completion at 9.962 s. The percentages stayed constant. This run cannot establish the delay before a visible change, the accuracy of the account meter or the overshoot after interruption. The account was shared with the development chat. The controller observed the account only through the final explicit read.
 
+## Pilot 02 · Focused edit
+
+The [second trace](results/pilot-02.json) uses the same frozen file, prompt, model, reasoning level, budget fraction and independent verifier. The client exposes two tools in an isolated thread. The first reads both files together. The second replaces one unique block in the authorized file. The focused run defers test execution until after review. The workspace run also invoked the test in the model loop.
+
+| Metric | Workspace write | Focused edit |
+|---|---:|---:|
+| Input tokens | 52,448 | 2,507 |
+| Output tokens | 262 | 406 |
+| Total tokens | 52,710 | 2,913 |
+| Cumulative usage events | 4 | 3 |
+| Time to turn completion | 9.962 s | 11.012 s |
+| Independent verification | Pass | Pass |
+
+Both files had SHA-256 `ef11bc91ad245dd9fc9378ee9abb703051565479bb3c175d8f5733e7cf610e07`. Input fell by 95.2% and total tokens by 94.5%. The initial usage event fell from 12,507 to 245 total tokens. The experiment changes the initial instructions, available tools and verification workflow together. It cannot isolate each effect or estimate typical savings. The observed account percentages stayed at 13% and 9% in the focused run. Neither run reached its quota threshold.
+
 ## Reproduce
 
 From the skill directory, recompute the published result offline.
 
 ```sh
 python3 -B evals/analyze.py evals/results/pilot-01.json
+python3 -B evals/analyze.py evals/results/pilot-02.json
 python3 -B -m unittest discover -s evals
 ```
 
@@ -45,6 +61,8 @@ diff -u evals/fixtures/policy.py ../pilot-run/policy.py
 python3 -B evals/pilot.py ../pilot-run --verify
 python3 -B evals/analyze.py ../pilot-run/metrics.json
 ```
+
+For the focused variant use `python3 -B evals/pilot.py ../pilot-focused --focused --percent 5`, then repeat the diff, verification and analysis with `../pilot-focused` as the output directory.
 
 The verifier checks rejection of malformed, decreasing and out-of-range readings without partial mutation, followed by valid sparse and complete updates. The live runner uses the default model. Record the version and model for each replication. A different model or plan may produce different results.
 

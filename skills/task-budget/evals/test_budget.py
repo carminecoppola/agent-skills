@@ -1,4 +1,5 @@
 import json
+import os
 import sys
 import unittest
 from tempfile import TemporaryDirectory
@@ -12,6 +13,7 @@ from policy import Budget, percent
 from summary import save_report
 from record import Record
 from analyze import summarize
+from focused import Focused
 
 
 def window(used, duration=300):
@@ -20,6 +22,45 @@ def window(used, duration=300):
 
 def snapshot(primary, secondary):
     return {"limitId": "codex", "primary": window(primary), "secondary": window(secondary, 10080)}
+
+
+class FocusedTests(unittest.TestCase):
+    def setUp(self):
+        folder = TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.addCleanup(os.chdir, Path.cwd())
+        os.chdir(folder.name)
+        self.target = Path("policy.py")
+        self.reference = Path("check.py")
+        self.target.write_bytes(b"old\r\n")
+        self.reference.write_text("test")
+        self.tools = Focused(self.target, [self.reference])
+
+    def test_edit_once_and_preserve_reference(self):
+        self.assertIn("test", self.tools.run("read_files", {}))
+        self.tools.run("replace_block", {"old": "old", "new": "new"})
+        self.assertEqual(self.target.read_bytes(), b"new\r\n")
+        self.assertEqual(self.reference.read_text(), "test")
+        with self.assertRaises(ValueError):
+            self.tools.run("replace_block", {"old": "new", "new": "other"})
+
+    def test_reject_ambiguous_stale_or_unauthorized_edits(self):
+        self.target.write_text("aaa")
+        tools = Focused(self.target, [self.reference])
+        with self.assertRaises(ValueError):
+            tools.run("replace_block", {"old": "aa", "new": "x"})
+        with self.assertRaises(ValueError):
+            tools.run("replace_block", {"old": "aaa", "new": "x", "path": "check.py"})
+        with self.assertRaises(ValueError):
+            self.tools.run("replace_block", {"old": "old", "new": "new"})
+        self.assertEqual(self.target.read_text(), "aaa")
+
+    def test_reject_symlink_and_parent_path(self):
+        link = Path("link.py")
+        link.symlink_to(self.target)
+        for path in (link, Path("../policy.py")):
+            with self.assertRaises(ValueError):
+                Focused(path, [])
 
 
 class BudgetTests(unittest.TestCase):

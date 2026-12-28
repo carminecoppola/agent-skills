@@ -21,6 +21,15 @@ Repeat `--follow-up` for additional messages in the same thread. The controller 
 
 ## Plan, edit and resume
 
+For a small, well-scoped change, use `--edit-file` for one writable file and repeat `--reference` for read-only context. Use UTF-8 filenames in the current directory, with at most 12 KB per file and 12,000 characters in total. The isolated session can read these files together and replace one unique block in the target. It has no shell or test runner. Review the diff and run tests separately. This mode requires Codex support for isolated dynamic tools.
+
+```sh
+python3 .agents/skills/task-budget/scripts/budget.py --percent 5 \
+  --edit-file policy.py --reference check.py "Fix the failing case in check.py by editing policy.py"
+```
+
+In the [paired repair experiment](evals/README.md#pilot-02--focused-edit), the focused session used 2,507 input tokens versus 52,448 for workspace write. Both produced identical code and passed independent verification. This is a single comparison.
+
 Run these commands from the target project. The first reads quota and previews scope without a model turn. The second explicitly enables workspace edits. Use new paths outside the project for private notes and measurements.
 
 ```sh
@@ -39,7 +48,7 @@ For each available plan window the controller fixes a threshold at startup. With
 
 The controller writes model text to stdout and an Italian summary to stderr. Add `--report budget.html` to save a standalone HTML report alongside the terminal summary. Choose a new file name. The report compares 5% and 10% thresholds against the same account reading. Only the selected percentage controls interruption.
 
-Exit code 0 means the turn completed below the observed thresholds. Code 2 indicates interruption, an incomplete turn or a reached threshold. Code 1 indicates an unavailable measurement or unconfirmed status.
+Exit code 0 means the turn completed below the observed thresholds. Code 2 indicates interruption, an incomplete turn, a reached threshold or a focused session with no applied edit. Code 1 indicates an unavailable measurement or unconfirmed status.
 
 ## Prototype results
 
