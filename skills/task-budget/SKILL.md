@@ -1,0 +1,17 @@
+---
+name: task-budget
+description: Use when the user explicitly sets a task budget, asks to conserve Codex tokens, or wants to protect remaining plan quota. For a percentage, use the remaining quota at task start unless the user specifies another basis.
+---
+
+# Task budget
+
+1. Establish the smallest verifiable outcome. Identify the budget unit and scope. Keep plan quota, task tokens and context capacity distinct.
+2. In an existing chat, use only available measurements. If quota or enforcement is unavailable, state that the budget is advisory. Never infer percentages from token counts or promise a hard cap.
+3. If the user asks for automatic interruption, explain that the bundled controller starts a separate read-only session. Give the command from the skill directory. Do not start a second agent or resend the task without explicit authorization.
+
+   `python3 scripts/budget.py --percent 5 "Review the changed function and identify one regression"`
+
+   For a self-contained prompt, add `--isolated` to omit inherited tools and instructions. Use `--check` alone to inspect available quota without a model turn. Repeat `--follow-up "next message"` to share one budget across planned turns.
+4. Before starting, state the smallest useful result, the optional follow-up and the evidence behind the estimate. Use `--plan` for a no-generation preview. The controller defaults to read-only. Use `--write` only with explicit permission for edits. Use `--checkpoint` for a private recovery note and `--metrics` for a content-free trace.
+5. Search narrowly, read only relevant ranges, filter logs locally and reuse prior results. Avoid redundant calls and delegation. Reserve room for a focused verification.
+6. Before extending the scope, check the remaining budget. Stop at the agreed threshold or when reliable measurements become unavailable in a managed run. Show a short summary in the user's language with task status, available token counts, initial and current quota, threshold and remaining margin for each window. Mark missing values as unavailable. Include any unfinished step. If using the controller, relay its summary and link the report when generated with `--report new-file.html`.

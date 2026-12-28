@@ -1,0 +1,57 @@
+# When does Codex report quota consumption?
+
+**Question.** Can a client observe a threshold crossing while a turn is still active, early enough to request interruption? A quota notification and a change in the reported percentage are separate observations.
+
+## Pilot 01 · 28 December 2026
+
+One real repair of the quota update logic on macOS, Codex CLI 0.180.0-alpha.5.1, gpt-6.2-sol, low reasoning, workspace write, 5% of remaining quota. The [trace](results/pilot-01.json) records elapsed client time. The independent verifier passed. The [frozen input](fixtures/policy.py) preserves the original defect.
+
+| Metric | Observed |
+|---|---:|
+| Started tasks | 1 |
+| Correct and within observed budget | 1/1 |
+| Threshold reached | 0/1 |
+| Observed overshoot | 0/1 |
+| Confirmed quota-triggered interruptions | 0 |
+| Total tokens | 52,710 |
+| Input / output tokens | 52,448 / 262 |
+
+| Client time | Cumulative tokens | Used, 5 hours | Used, 7 days |
+|---:|---:|---:|---:|
+| Baseline | 0 | 6% | 8% |
+| 4.427 s | 12,507 | 6% | 8% |
+| 6.839 s | 25,838 | 6% | 8% |
+| 8.173 s | 39,219 | 6% | 8% |
+| 9.960 s | 52,710 | 6% | 8% |
+| 10.607 s, explicit read | 52,710 | 6% | 8% |
+
+The thresholds were 10.7% and 12.6% used. All four notifications arrived before turn completion at 9.962 s. The percentages stayed constant. This run cannot establish the delay before a visible change, the accuracy of the account meter or the overshoot after interruption. The account was shared with the development chat. The controller observed the account only through the final explicit read.
+
+## Reproduce
+
+From the skill directory, recompute the published result offline.
+
+```sh
+python3 -B evals/analyze.py evals/results/pilot-01.json
+python3 -B -m unittest discover -s evals
+```
+
+For a live replication use a new output directory. The plan reads quota without generating tokens. The live step spends quota on one repair in a temporary workspace. Review the saved policy before running the independent verifier, which executes the generated Python code. Keep the recovery note private.
+
+```sh
+python3 -B evals/pilot.py ../pilot-plan --plan
+python3 -B evals/pilot.py ../pilot-run --percent 5
+diff -u evals/fixtures/policy.py ../pilot-run/policy.py
+python3 -B evals/pilot.py ../pilot-run --verify
+python3 -B evals/analyze.py ../pilot-run/metrics.json
+```
+
+The verifier checks rejection of malformed, decreasing and out-of-range readings without partial mutation, followed by valid sparse and complete updates. The live runner uses the default model. Record the version and model for each replication. A different model or plan may produce different results.
+
+## Collecting ordinary work
+
+Use `--metrics` on normal tasks. Record every started task, including failures, interrupted runs and traces with missing final reads. Use a predeclared independent test for correctness and mark `verified` true or false in the JSON only after running it. Leave unknown outcomes unset. Report each model, mode and budget separately. Avoid simultaneous sessions when possible and disclose concurrent activity. Review the trace before publishing.
+
+The analyzer fixes each threshold at the initial used percentage plus the selected percentage of the remaining quota. It reports the first observed crossing during a turn or at a post-turn read, the maximum positive excess per window in percentage points, and verified completions within the observed budget. A crossing at exact equality has zero excess. A missing final read is incomplete. A threshold seen during a turn is an opportunity to request interruption. Compare the `interrupt` and `end` timestamps and status to establish the actual outcome. A crossing first seen after completion can only prevent subsequent turns.
+
+The pilot is a single observation. Future reports should include the distribution of excess among crossings, interruption confirmation times, the proportion of tasks with independent verification and the count of inconclusive runs. Keep simulations out of the live dataset.

@@ -1,0 +1,122 @@
+{
+  "schema": 1,
+  "model": "gpt-6.2-sol",
+  "mode": "write",
+  "budget": "5",
+  "planned": 1,
+  "events": [
+    {
+      "ms": 0,
+      "turn": 0,
+      "kind": "baseline",
+      "used": {
+        "primary": "6",
+        "secondary": "8"
+      }
+    },
+    {
+      "ms": 1,
+      "turn": 1,
+      "kind": "start"
+    },
+    {
+      "ms": 4427,
+      "turn": 1,
+      "kind": "tokens",
+      "tokens": 12507
+    },
+    {
+      "ms": 4427,
+      "turn": 1,
+      "kind": "quota",
+      "windows": [
+        "primary",
+        "secondary"
+      ],
+      "used": {
+        "primary": "6",
+        "secondary": "8"
+      }
+    },
+    {
+      "ms": 6839,
+      "turn": 1,
+      "kind": "tokens",
+      "tokens": 25838
+    },
+    {
+      "ms": 6839,
+      "turn": 1,
+      "kind": "quota",
+      "windows": [
+        "primary",
+        "secondary"
+      ],
+      "used": {
+        "primary": "6",
+        "secondary": "8"
+      }
+    },
+    {
+      "ms": 8172,
+      "turn": 1,
+      "kind": "tokens",
+      "tokens": 39219
+    },
+    {
+      "ms": 8173,
+      "turn": 1,
+      "kind": "quota",
+      "windows": [
+        "primary",
+        "secondary"
+      ],
+      "used": {
+        "primary": "6",
+        "secondary": "8"
+      }
+    },
+    {
+      "ms": 9958,
+      "turn": 1,
+      "kind": "tokens",
+      "tokens": 52710
+    },
+    {
+      "ms": 9960,
+      "turn": 1,
+      "kind": "quota",
+      "windows": [
+        "primary",
+        "secondary"
+      ],
+      "used": {
+        "primary": "6",
+        "secondary": "8"
+      }
+    },
+    {
+      "ms": 9962,
+      "turn": 1,
+      "kind": "end",
+      "status": "completed"
+    },
+    {
+      "ms": 10607,
+      "turn": 1,
+      "kind": "read",
+      "used": {
+        "primary": "6",
+        "secondary": "8"
+      }
+    },
+    {
+      "ms": 10610,
+      "turn": 1,
+      "kind": "finish",
+      "status": "completed",
+      "tokens": 52710
+    }
+  ],
+  "verified": true
+}

@@ -1,0 +1,159 @@
+import json
+import sys
+import unittest
+from tempfile import TemporaryDirectory
+from pathlib import Path
+from unittest.mock import Mock
+
+HERE = Path(__file__).parent
+sys.path.insert(0, str(HERE.parent / "scripts"))
+from budget import run_session, run_turn
+from policy import Budget, percent
+from summary import save_report
+from record import Record
+from analyze import summarize
+
+
+def window(used, duration=300):
+    return {"usedPercent": used, "windowDurationMins": duration, "resetsAt": 4102444800}
+
+
+def snapshot(primary, secondary):
+    return {"limitId": "codex", "primary": window(primary), "secondary": window(secondary, 10080)}
+
+
+class BudgetTests(unittest.TestCase):
+    def test_invalid_second_window_does_not_change_first(self):
+        budget = Budget(snapshot(20, 40), 5)
+        with self.assertRaises(ValueError):
+            budget.update(snapshot(24, 39), 1)
+        self.assertEqual(budget.current, budget.initial)
+
+    def test_recovery_and_private_data_exclusion(self):
+        with TemporaryDirectory() as folder:
+            note, trace = Path(folder) / "resume.md", Path(folder) / "metrics.json"
+            budget = Budget(snapshot(20, 40), 5)
+            record = Record(budget, ["private task", "next step"], note, trace, "model", "write")
+            record.turn = 1
+            record.item({"type": "fileChange", "id": "a", "status": "completed",
+                         "changes": [{"path": "private.py"}]})
+            record.item({"type": "commandExecution", "id": "b", "command": "run private tests",
+                         "status": "completed", "exitCode": 0})
+            record.note("interrupted")
+            self.assertIn("private.py", note.read_text())
+            self.assertIn("run private tests", note.read_text())
+            self.assertIn("private task", note.read_text())
+            self.assertNotIn("private", trace.read_text())
+            self.assertNotIn("next step", trace.read_text())
+
+    def test_timing_and_quality(self):
+        def trace(kind, used, verified):
+            return {"budget": "5", "planned": 1, "verified": verified, "events": [
+                {"kind": "baseline", "used": {"primary": "20"}},
+                {"kind": kind, "used": {"primary": used}},
+                {"kind": "finish", "turn": 1, "status": "completed"},
+            ]}
+        result = summarize([trace("quota", "25", True), trace("read", "24", True),
+                            trace("read", "23", None), trace("read", "22", False)])
+        self.assertEqual(result["first_seen_after_turn"], 1)
+        self.assertEqual(result["first_seen_during_turn"], 1)
+        self.assertEqual(result["overshoots"], 1)
+        self.assertEqual(result["verified_within_budget"], 1)
+        self.assertEqual(result["unverified"], 1)
+
+    def test_invalid_budget_text(self):
+        for value in ("abc", "", "NaN", "Infinity", "-1", "101"):
+            with self.subTest(value=value), self.assertRaises(ValueError):
+                percent(value)
+        self.assertEqual(percent("12.5"), 12.5)
+
+    def test_followups_stop_at_original_limit(self):
+        for fraction, used in [(5, 24), (10, 28)]:
+            with self.subTest(fraction=fraction):
+                client = Mock()
+                client.send.side_effect = [1, 2]
+                client.next.side_effect = [
+                    {"id": n, "result": {"turn": {"id": str(n)}}} if started else
+                    {"method": "turn/completed", "params": {
+                        "threadId": "thread", "turn": {"id": str(n), "status": "completed"},
+                    }}
+                    for n in (1, 2) for started in (True, False)
+                ]
+                client.call.side_effect = [
+                    {"rateLimits": snapshot(used - 1, 40)}, {"rateLimits": snapshot(used, 40)}
+                ]
+                budget = Budget(snapshot(20, 40), fraction)
+                code, status, _ = run_session(client, "thread", budget, ["a", "b", "c"])
+                self.assertEqual((code, status), (2, "completed"))
+                self.assertEqual(client.send.call_count, 2)
+                self.assertEqual(budget.targets["primary"], used)
+
+    def test_regression_cases(self):
+        for a, b, c, d, fraction, expected in json.loads((HERE / "cases.json").read_text()):
+            with self.subTest(initial=(a, b), current=(c, d)):
+                budget = Budget(snapshot(a, b), fraction)
+                self.assertEqual(budget.update(snapshot(c, d), 1), expected)
+
+    def test_sparse_event_retains_initial_threshold(self):
+        budget = Budget(snapshot(20, 40), 5)
+        self.assertFalse(budget.update({"primary": window(23)}, 1, sparse=True))
+        self.assertTrue(budget.update({"primary": window(24)}, 2, sparse=True))
+        self.assertEqual(budget.current["secondary"], 40)
+
+    def test_expired_window_even_when_omitted(self):
+        budget = Budget(snapshot(20, 40), 5)
+        with self.assertRaises(ValueError):
+            budget.update({}, 4102444800, sparse=True)
+
+    def test_report_distinguishes_completion_and_excess(self):
+        budget = Budget(snapshot(20, 40), 5)
+        budget.update(snapshot(25, 40), 1)
+        with TemporaryDirectory() as folder:
+            path = Path(folder) / "report.html"
+            save_report(path, budget, "completed", None)
+            report = path.read_text()
+            self.assertIn("Turno completato", report)
+            self.assertIn("Superata di 1 punto", report)
+            self.assertIn("Restano 3 punti", report)
+            with self.assertRaises(FileExistsError):
+                save_report(path, budget, "check", None)
+
+    def test_turn_completed_during_interrupt(self):
+        client = Mock()
+        client.send.side_effect = [1, 2]
+        client.next.side_effect = [
+            {"id": 1, "result": {"turn": {"id": "t"}}},
+            {"method": "account/rateLimits/updated", "params": {"rateLimits": snapshot(20, 43)}},
+            {"method": "turn/completed", "params": {
+                "threadId": "thread", "turn": {"id": "t", "status": "completed"},
+            }},
+        ]
+        status, _ = run_turn(client, "thread", Budget(snapshot(20, 40), 5), "review")
+        self.assertEqual(status, "completed_after_request")
+
+    def test_interrupt_only_once_and_wait_for_confirmation(self):
+        for fraction, used in [(5, 25), (10, 29)]:
+            with self.subTest(fraction=fraction):
+                self.assert_interrupt(fraction, used)
+
+    def assert_interrupt(self, fraction, used):
+        client = Mock()
+        client.send.side_effect = [1, 2]
+        event = {"method": "account/rateLimits/updated", "params": {"rateLimits": snapshot(used, 40)}}
+        client.next.side_effect = [
+            {"id": 1, "result": {"turn": {"id": "t"}}},
+            event, event, {"id": 2, "result": {}},
+            {"method": "turn/completed", "params": {
+                "threadId": "thread", "turn": {"id": "t", "status": "interrupted"},
+            }},
+        ]
+        budget = Budget(snapshot(20, 40), fraction)
+        status, _ = run_turn(client, "thread", budget, "review")
+        self.assertEqual(status, "interrupted")
+        self.assertEqual(client.send.call_count, 2)
+        client.send.assert_called_with("turn/interrupt", {"threadId": "thread", "turnId": "t"})
+        self.assertEqual(budget.current["primary"] - budget.targets["primary"], 1)
+
+
+if __name__ == "__main__":
+    unittest.main()
