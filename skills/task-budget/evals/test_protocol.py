@@ -51,3 +51,35 @@ class ProtocolTests(unittest.TestCase):
         status, _ = run_turn(client, "t", Budget(snapshot(20, 40), 5), "review")
         self.assertEqual(status, "completed")
         self.assertIn("Inactive turn", client.process.stdin.getvalue())
+
+    def test_quota_interrupt_during_test_discards_late_result(self):
+        client = client_with("")
+        client.focused = Mock(test_result=None)
+        client.focused.test_job.return_value = lambda cancel: (0, "late") if cancel.wait(1) else None
+        call = {"method": "item/tool/call", "id": 1, "params": {
+            "threadId": "t", "turnId": "a", "callId": "one", "tool": "run_tests", "arguments": {}}}
+        client.messages = queue.Queue()
+        for message in ({"id": 1, "result": {"turn": {"id": "a"}}}, call,
+                        {**call, "id": 2}, {"method": "account/rateLimits/updated",
+                                           "params": {"rateLimits": snapshot(24, 40)}},
+                        {**call, "id": 3}, {"method": "turn/completed", "params": {
+                            "threadId": "t", "turn": {"id": "a", "status": "interrupted"}}}):
+            client.messages.put(message)
+        status, _ = run_turn(client, "t", Budget(snapshot(20, 40), 5), "review")
+        self.assertEqual(status, "interrupted")
+        self.assertIsNone(client.focused.test_result)
+        client.focused.test_job.assert_called_once()
+        sent = client.process.stdin.getvalue()
+        self.assertEqual(sent.count("Inactive turn"), 2)
+        self.assertNotIn("late", sent)
+
+    def test_repeat_reads_only_return_changed_files(self):
+        from test_budget import FocusedTests
+        fixture = FocusedTests()
+        self.addCleanup(fixture.doCleanups)
+        fixture.setUp()
+        tools = fixture.tools
+        tools.run("read_files", {})
+        tools.run("replace_block", {"old": "old", "new": "new"})
+        self.assertEqual(tools.run("read_files", {}), "--- policy.py\nnew\r\n")
+        self.assertIn("Unchanged", tools.run("read_files", {}))

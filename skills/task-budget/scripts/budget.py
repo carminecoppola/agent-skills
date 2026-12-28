@@ -42,6 +42,7 @@ class Client:
                 frame = json.loads(line)
                 if not isinstance(frame, dict) or not ("method" in frame or "id" in frame):
                     return
+                frame.pop("local_result", None)
                 self.messages.put(frame)
         except (ValueError, OSError):
             return
@@ -59,6 +60,8 @@ class Client:
 
     def next(self, timeout):
         message = self.messages.get(timeout=timeout)
+        if isinstance(message, tuple):
+            return {"local_result": message[0]}
         if message is None:
             raise RuntimeError("Codex disconnected or invalid frame")
         if "method" in message and "id" in message:
@@ -115,6 +118,14 @@ def read_quota(client, thread):
 
 
 def run_turn(client, thread, budget, prompt, record=None):
+    worker = TestWorker(client, record)
+    try:
+        return monitor_turn(client, thread, budget, prompt, record, worker)
+    finally:
+        worker.close()
+
+
+def monitor_turn(client, thread, budget, prompt, record, worker):
     started = time.monotonic()
     request = client.send("turn/start", {
         "threadId": thread, "effort": "low", "input": [{"type": "text", "text": prompt}],
@@ -135,7 +146,7 @@ def run_turn(client, thread, budget, prompt, record=None):
             data = message.get("params", {})
             if "method" not in message and message.get("id") == request:
                 turn = message["result"]["turn"]["id"]
-            if method == "turn/started" and data["threadId"] == thread:
+            if method == "turn/started" and data["threadId"] == thread and turn is None:
                 turn = data["turn"]["id"]
             if method == "turn/completed" and data["threadId"] == thread:
                 if data["turn"]["id"] == turn:
@@ -170,21 +181,94 @@ def run_turn(client, thread, budget, prompt, record=None):
                         reason = str(error)
             if not stop and not reason and time.monotonic() >= deadline:
                 reason = "Nessun aggiornamento completo della quota per 30 secondi"
-            if method == "item/tool/call":
-                if stop or reason or not turn or data.get("threadId") != thread or data.get("turnId") != turn:
+            if method == "item/tool/call" and "id" in message:
+                if (stop or reason or not turn or data.get("threadId") != thread
+                        or data.get("turnId") != turn or worker.active or data.get("namespace") is not None):
                     client.reply(message["id"], error={"code": -32600, "message": "Inactive turn"})
                 else:
-                    handle_tool(client, message, record)
+                    worker.dispatch(message)
+            if "local_result" in message and worker.active and not stop and not reason:
+                worker.finish(message["local_result"])
         if reason and not stop:
             if not turn:
                 raise RuntimeError("Cannot confirm active turn")
             report("\n", reason, "· Interruzione richiesta")
+            worker.cancel.set()
             stop = client.send("turn/interrupt", {"threadId": thread, "turnId": turn})
             if record:
                 record.event("interrupt", cause="quota" if reason == "Soglia di quota raggiunta" else "monitor")
             deadline = time.monotonic() + 10
         if stop and time.monotonic() >= deadline:
             raise RuntimeError("Interruption unconfirmed")
+
+
+class TestWorker:
+    """Only the event loop updates state, sends replies or writes the workspace."""
+    def __init__(self, client, record):
+        self.client = client
+        self.record = record
+        self.cancel = threading.Event()
+        self.active = None
+        self.seen = set()
+
+    def dispatch(self, message):
+        data = message["params"]
+        call = data.get("callId")
+        if not isinstance(call, str) or call in self.seen or not self.client.focused:
+            self.client.reply(message["id"], error={"code": -32600, "message": "Unsupported call"})
+            return
+        self.seen.add(call)
+        if data.get("tool") != "run_tests" or data.get("arguments") != {}:
+            handle_tool(self.client, message, self.record)
+            return
+        try:
+            job = self.client.focused.test_job()
+        except ValueError:
+            reply_tool(self.client, message, False, "Test unavailable or limit reached")
+            return
+
+        def execute():
+            try:
+                result = job(self.cancel)
+            except Exception:
+                result = None
+            self.client.messages.put((result,))
+
+        self.pending = message
+        self.active = threading.Thread(target=execute, daemon=True)
+        if self.record:
+            self.record.event("test_start")
+        self.active.start()
+
+    def finish(self, result):
+        self.active = None
+        if result is None:
+            reply_tool(self.client, self.pending, False, "Test failed, cancelled or timed out")
+            if self.record:
+                self.record.event("test_error")
+            return
+        code, output = result
+        self.client.focused.test_result = code
+        report(f"\nTest {self.client.focused.test_file} · uscita {code}")
+        if self.record:
+            self.record.event("test", exit_code=code)
+            self.record.item({"type": "commandExecution", "id": self.pending["params"]["callId"],
+                              "status": "completed", "command": str(self.client.focused.test_file),
+                              "exitCode": code})
+        reply_tool(self.client, self.pending, code == 0, f"Test exit code {code}\n{output}")
+
+    def close(self):
+        if self.active:
+            self.cancel.set()
+            self.active.join(2)
+            if self.record:
+                self.record.event("test_cancel", worker_stopped=not self.active.is_alive())
+            if self.active.is_alive():
+                raise RuntimeError("Local test shutdown unconfirmed")
+
+
+def reply_tool(client, message, success, text):
+    client.reply(message["id"], result={"success": success, "contentItems": [{"type": "inputText", "text": text}]})
 
 
 def handle_tool(client, message, record):
@@ -195,19 +279,11 @@ def handle_tool(client, message, record):
         text = client.focused.run(data["tool"], data["arguments"])
         success = True
     except (ValueError, OSError, TypeError, KeyError) as error:
-        text, success = str(error), False
-    if record and success and data["tool"] == "replace_block":
+        text, success = "Invalid or unavailable operation", False
+    if record and success and data.get("tool") == "replace_block":
         record.item({"type": "fileChange", "id": data["callId"], "status": "completed",
                      "changes": [{"path": data["arguments"].get("file", str(client.focused.targets[0]))}]})
-    if success and data["tool"] == "run_tests":
-        code = client.focused.test_result
-        report(f"\nTest {client.focused.test_file} · uscita {code}")
-        if record:
-            record.event("test", exit_code=code)
-            record.item({"type": "commandExecution", "id": data["callId"], "status": "completed",
-                         "command": str(client.focused.test_file), "exitCode": code})
-        success = code == 0
-    client.reply(message["id"], result={"success": success, "contentItems": [{"type": "inputText", "text": text}]})
+    reply_tool(client, message, success, text)
 
 
 def run_session(client, thread, budget, prompts, record=None):

@@ -1,5 +1,9 @@
 """Bounded file operations and an optional, preselected Python test."""
+import os
+import signal
 import subprocess
+import threading
+import time
 import sys
 import tempfile
 from pathlib import Path
@@ -15,7 +19,7 @@ def tool(name, description, fields):
     }
 
 
-def run_test(files, test_file):
+def run_test(files, test_file, cancel=None):
     """Run only the selected entry point against a copy, with no network or writes."""
     if sys.platform != "darwin" or not Path("/usr/bin/sandbox-exec").is_file():
         raise ValueError("Isolated tests require macOS sandbox-exec")
@@ -33,11 +37,39 @@ def run_test(files, test_file):
             (work / name).write_bytes(content.encode())
         command = ["/usr/bin/sandbox-exec", "-D", f"WORK={work}", "-p", profile,
                    sys.executable, "-E", "-s", "-B", test_file]
-        result = subprocess.run(command, cwd=work, env={"PATH": "/usr/bin:/bin", "HOME": str(work)},
-                                stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-                                stderr=subprocess.STDOUT, timeout=10)
-        output = result.stdout[-1200:].decode(errors="replace").replace(str(work), ".")
-        return result.returncode, output
+        cancel = cancel or threading.Event()
+        if cancel.is_set():
+            raise ValueError("Test cancelled")
+        process = subprocess.Popen(command, cwd=work, env={"PATH": "/usr/bin:/bin", "HOME": str(work)},
+                                   stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                                   stderr=subprocess.STDOUT, start_new_session=True)
+        tail = bytearray()
+
+        def drain():
+            for chunk in iter(lambda: process.stdout.read1(4096), b""):
+                tail.extend(chunk)
+                del tail[:-1200]
+
+        reader = threading.Thread(target=drain, daemon=True)
+        reader.start()
+        deadline = time.monotonic() + 10
+        try:
+            while process.poll() is None:
+                if cancel.wait(0.05) or time.monotonic() >= deadline:
+                    raise ValueError("Test cancelled or timed out")
+            reader.join(0.2)
+            if reader.is_alive():
+                raise ValueError("Test output still open")
+            return process.returncode, tail.decode(errors="replace").replace(str(work), ".")
+        finally:
+            try:
+                os.killpg(process.pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+            process.wait(timeout=1)
+            reader.join(0.2)
+            if not reader.is_alive():
+                process.stdout.close()
 
 
 class Focused:
@@ -58,6 +90,9 @@ class Focused:
         self.changed = set()
         self.test_result = None
         self.test_runs = 0
+        self.max_tests = 3
+        self.reads = 0
+        self.read_revision = None
         for path in self.files:
             if path.parent != Path(".") or path.is_symlink() or not path.is_file():
                 raise ValueError("Use regular files in the current directory")
@@ -84,15 +119,28 @@ class Focused:
             "developerInstructions": f"Use only these tools. {instructions} Summarize briefly.",
         }
 
+    def test_job(self):
+        if not self.test_file or self.test_runs >= self.max_tests:
+            raise ValueError("Test unavailable or limit reached")
+        self.test_runs += 1
+        self.test_result = None
+        files = self.contents.copy()
+        return lambda cancel=None: run_test(files, self.test_file.name, cancel)
+
     def run(self, name, args):
         if name == "read_files" and args == {}:
-            return "\n".join(f"--- {key}\n{text}" for key, text in self.contents.items())
+            self.reads += 1
+            revision = frozenset(self.changed)
+            if revision == self.read_revision:
+                return "Unchanged. Reuse the previous reading."
+            if self.reads > 2:
+                raise ValueError("Read limit reached")
+            previous = self.read_revision
+            self.read_revision = revision
+            return "\n".join(f"--- {key}\n{text}" for key, text in self.contents.items()
+                             if previous is None or Path(key) in revision - previous)
         if name == "run_tests" and args == {} and self.test_file:
-            if self.test_runs >= 3:
-                raise ValueError("Test run limit reached")
-            self.test_runs += 1
-            self.test_result = None
-            self.test_result, output = run_test(self.contents, self.test_file.name)
+            self.test_result, output = self.test_job()()
             return f"Test exit code {self.test_result}\n{output}"
         fields = {"old", "new"} if len(self.targets) == 1 else {"file", "old", "new"}
         if name != "replace_block" or set(args) != fields:
