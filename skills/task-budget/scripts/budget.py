@@ -180,7 +180,15 @@ def handle_tool(client, message, record):
         text, success = str(error), False
     if record and success and data["tool"] == "replace_block":
         record.item({"type": "fileChange", "id": data["callId"], "status": "completed",
-                     "changes": [{"path": str(client.focused.target)}]})
+                     "changes": [{"path": data["arguments"].get("file", str(client.focused.targets[0]))}]})
+    if success and data["tool"] == "run_tests":
+        code = client.focused.test_result
+        report(f"\nTest {client.focused.test_file} · uscita {code}")
+        if record:
+            record.event("test", exit_code=code)
+            record.item({"type": "commandExecution", "id": data["callId"], "status": "completed",
+                         "command": str(client.focused.test_file), "exitCode": code})
+        success = code == 0
     client.reply(message["id"], result={"success": success, "contentItems": [{"type": "inputText", "text": text}]})
 
 
@@ -218,7 +226,8 @@ def main():
     modes = parser.add_mutually_exclusive_group()
     modes.add_argument("--isolated", action="store_true", help="Usa solo il testo fornito, senza strumenti")
     modes.add_argument("--write", action="store_true", help="Consenti modifiche nel progetto corrente")
-    modes.add_argument("--edit-file", type=Path, help="Consenti una sola sostituzione nel file indicato")
+    modes.add_argument("--edit-file", type=Path, action="append", help="Una sostituzione per file, ripetibile")
+    parser.add_argument("--test-file", type=Path, help="Test Python predefinito in sandbox macOS")
     parser.add_argument("--reference", type=Path, action="append", default=[], help="File di sola lettura per --edit-file")
     parser.add_argument("--plan", action="store_true", help="Mostra il piano senza generare token")
     parser.add_argument("--history", action="append", type=Path, help="Traccia precedente per la stima")
@@ -233,8 +242,8 @@ def main():
         parser.error("--follow-up richiede un prompt iniziale")
     if args.check and args.plan:
         parser.error("--plan richiede un prompt")
-    if args.reference and not args.edit_file:
-        parser.error("--reference richiede --edit-file")
+    if (args.reference or args.test_file) and not args.edit_file:
+        parser.error("--reference e --test-file richiedono --edit-file")
     if args.edit_file and args.follow_up:
         parser.error("--edit-file gestisce un solo turno")
     if (args.check or args.plan) and (args.metrics or args.checkpoint):
@@ -247,7 +256,7 @@ def main():
     fraction = percent(args.percent)
     if not fraction:
         parser.error("La percentuale deve essere positiva")
-    focused = Focused(args.edit_file, args.reference) if args.edit_file else None
+    focused = Focused(args.edit_file, args.reference, args.test_file) if args.edit_file else None
     client = Client(focused)
     try:
         client.call("initialize", {
@@ -284,7 +293,7 @@ def main():
                 save_report(args.report, budget, "check", None)
             return 0
         prompts = [args.prompt, *args.follow_up]
-        mode = "focused" if focused else "isolated" if args.isolated else "write" if args.write else "read"
+        mode = "focused-test" if args.test_file else "focused" if focused else "isolated" if args.isolated else "write" if args.write else "read"
         preview(budget, prompts, mode, session["model"], args.history)
         if args.plan:
             if args.report:
@@ -303,6 +312,9 @@ def main():
             record.event("finish", status=status, tokens=usage["totalTokens"] if usage else None)
         if focused and not focused.changed:
             report("Nessuna modifica applicata")
+            result = 2
+        if args.test_file and focused.test_result != 0:
+            report("Test finale mancante o fallito")
             result = 2
         if args.report:
             save_report(args.report, budget, status, usage)

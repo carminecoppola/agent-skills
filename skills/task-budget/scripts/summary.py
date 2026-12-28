@@ -16,7 +16,12 @@ STATUS = {
 
 
 def number(value):
-    return format(value.normalize(), "f").replace(".", ",")
+    if value == 0:
+        return "0"
+    text = format(value, "f")
+    if "." in text:
+        text = text.rstrip("0").rstrip(".")
+    return text.replace(".", ",")
 
 
 def remaining(current, target):

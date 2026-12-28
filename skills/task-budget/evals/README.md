@@ -42,6 +42,36 @@ The [second trace](results/pilot-02.json) uses the same frozen file, prompt, mod
 
 Both files had SHA-256 `ef11bc91ad245dd9fc9378ee9abb703051565479bb3c175d8f5733e7cf610e07`. Input fell by 95.2% and total tokens by 94.5%. The initial usage event fell from 12,507 to 245 total tokens. The experiment changes the initial instructions, available tools and verification workflow together. It cannot isolate each effect or estimate typical savings. The observed account percentages stayed at 13% and 9% in the focused run. Neither run reached its quota threshold.
 
+## Pilot 03 · Two files and tests
+
+On 28 December 2026 both sessions fixed a real parsing and formatting bug in the [frozen inputs](fixtures/decimal). The same prompt, gpt-6.2-sol model, low reasoning, 5% budget and three tests were used. Focused ran first. Codex requested the preselected Python test after both edits. The workspace agent ran the same script through its standard tools. Independent verification used fresh copies of the original tests.
+
+| Metric | [Workspace](results/decimal-workspace.json) | [Focused](results/decimal-focused.json) |
+|---|---:|---:|
+| Input tokens | 56,414 | 8,445 |
+| Output tokens | 317 | 253 |
+| Total tokens | 56,731 | 8,698 |
+| Usage events | 4 | 5 |
+| Time to turn completion | 10.832 s | 10.349 s |
+| Independent tests | 3/3 | 3/3 |
+| Five-hour quota | 53% → 54% | 50% → 51% |
+| Seven-day quota | 15% → 15% | 15% → 15% |
+
+Both output files were byte-identical across modes. Input fell by 85.0% and total tokens by 84.7%. The first usage event reported 12,415 input tokens with workspace access and 267 with focused access. The focused run had more events, with smaller cumulative inputs. The shared account meter moved one point during both runs, so these observations cannot establish a percentage saving on plan quota. Neither run crossed its threshold.
+
+To reproduce on macOS, run each command from the skill directory. Each live run consumes quota. Inspect both diffs before running the independent checks, which execute the generated code. Use unused paths.
+
+```sh
+python3 -B evals/paired.py ../decimal-focused focused
+python3 -B evals/paired.py ../decimal-workspace workspace
+diff -u evals/fixtures/decimal/policy.py ../decimal-focused/policy.py
+diff -u evals/fixtures/decimal/summary.py ../decimal-focused/summary.py
+diff -u ../decimal-focused/policy.py ../decimal-workspace/policy.py
+diff -u ../decimal-focused/summary.py ../decimal-workspace/summary.py
+python3 -B evals/paired.py ../decimal-focused verify
+python3 -B evals/paired.py ../decimal-workspace verify
+```
+
 ## Reproduce
 
 From the skill directory, recompute the published result offline.

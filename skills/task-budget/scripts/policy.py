@@ -5,8 +5,9 @@ WINDOWS = ("primary", "secondary")
 
 
 def percent(value):
+    text = str(value).strip().removesuffix("%").replace(",", ".")
     try:
-        number = Decimal(str(value))
+        number = Decimal(text)
     except InvalidOperation as error:
         raise ValueError("Percentuale non valida") from error
     if not number.is_finite() or not 0 <= number <= 100:

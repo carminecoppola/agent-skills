@@ -1,0 +1,157 @@
+{
+  "schema": 1,
+  "model": "gpt-6.2-sol",
+  "mode": "focused-test",
+  "budget": "5",
+  "planned": 1,
+  "events": [
+    {
+      "ms": 0,
+      "turn": 0,
+      "kind": "baseline",
+      "used": {
+        "primary": "50",
+        "secondary": "15"
+      }
+    },
+    {
+      "ms": 1,
+      "turn": 1,
+      "kind": "start"
+    },
+    {
+      "ms": 2100,
+      "turn": 1,
+      "kind": "tokens",
+      "tokens": 281,
+      "input": 267,
+      "output": 14
+    },
+    {
+      "ms": 2101,
+      "turn": 1,
+      "kind": "quota",
+      "windows": [
+        "primary",
+        "secondary"
+      ],
+      "used": {
+        "primary": "50",
+        "secondary": "15"
+      }
+    },
+    {
+      "ms": 4066,
+      "turn": 1,
+      "kind": "tokens",
+      "tokens": 2263,
+      "input": 2180,
+      "output": 83
+    },
+    {
+      "ms": 4066,
+      "turn": 1,
+      "kind": "quota",
+      "windows": [
+        "primary",
+        "secondary"
+      ],
+      "used": {
+        "primary": "50",
+        "secondary": "15"
+      }
+    },
+    {
+      "ms": 6816,
+      "turn": 1,
+      "kind": "tokens",
+      "tokens": 4360,
+      "input": 4176,
+      "output": 184
+    },
+    {
+      "ms": 6817,
+      "turn": 1,
+      "kind": "quota",
+      "windows": [
+        "primary",
+        "secondary"
+      ],
+      "used": {
+        "primary": "51",
+        "secondary": "15"
+      }
+    },
+    {
+      "ms": 8684,
+      "turn": 1,
+      "kind": "test",
+      "exit_code": 0
+    },
+    {
+      "ms": 8686,
+      "turn": 1,
+      "kind": "tokens",
+      "tokens": 6485,
+      "input": 6287,
+      "output": 198
+    },
+    {
+      "ms": 8687,
+      "turn": 1,
+      "kind": "quota",
+      "windows": [
+        "primary",
+        "secondary"
+      ],
+      "used": {
+        "primary": "51",
+        "secondary": "15"
+      }
+    },
+    {
+      "ms": 10348,
+      "turn": 1,
+      "kind": "tokens",
+      "tokens": 8698,
+      "input": 8445,
+      "output": 253
+    },
+    {
+      "ms": 10349,
+      "turn": 1,
+      "kind": "quota",
+      "windows": [
+        "primary",
+        "secondary"
+      ],
+      "used": {
+        "primary": "51",
+        "secondary": "15"
+      }
+    },
+    {
+      "ms": 10349,
+      "turn": 1,
+      "kind": "end",
+      "status": "completed"
+    },
+    {
+      "ms": 11055,
+      "turn": 1,
+      "kind": "read",
+      "used": {
+        "primary": "51",
+        "secondary": "15"
+      }
+    },
+    {
+      "ms": 11057,
+      "turn": 1,
+      "kind": "finish",
+      "status": "completed",
+      "tokens": 8698
+    }
+  ],
+  "verified": true
+}

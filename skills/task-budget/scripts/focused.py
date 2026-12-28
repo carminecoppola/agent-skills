@@ -1,4 +1,7 @@
-"""Two bounded tools for an isolated, single-file editing session."""
+"""Bounded file operations and an optional, preselected Python test."""
+import subprocess
+import sys
+import tempfile
 from pathlib import Path
 
 from record import save
@@ -12,12 +15,49 @@ def tool(name, description, fields):
     }
 
 
+def run_test(files, test_file):
+    """Run only the selected entry point against a copy, with no network or writes."""
+    if sys.platform != "darwin" or not Path("/usr/bin/sandbox-exec").is_file():
+        raise ValueError("Isolated tests require macOS sandbox-exec")
+    profile = """
+    (version 1)
+    (allow default)
+    (deny network*)
+    (deny file-write*)
+    (deny file-read-data (subpath "/Users") (subpath "/private/tmp") (subpath "/private/var/folders"))
+    (allow file-read-data (subpath (param "WORK")))
+    """
+    with tempfile.TemporaryDirectory() as folder:
+        work = Path(folder).resolve()
+        for name, content in files.items():
+            (work / name).write_bytes(content.encode())
+        command = ["/usr/bin/sandbox-exec", "-D", f"WORK={work}", "-p", profile,
+                   sys.executable, "-E", "-s", "-B", test_file]
+        result = subprocess.run(command, cwd=work, env={"PATH": "/usr/bin:/bin", "HOME": str(work)},
+                                stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                                stderr=subprocess.STDOUT, timeout=10)
+        output = result.stdout[-1200:].decode(errors="replace").replace(str(work), ".")
+        return result.returncode, output
+
+
 class Focused:
-    def __init__(self, target, references):
-        self.target = target
-        self.files = [target, *references]
+    def __init__(self, target, references, test_file=None):
+        self.targets = [target] if isinstance(target, Path) else target
+        if not self.targets:
+            raise ValueError("Select at least one editable file")
+        self.test_file = test_file
+        self.files = [*self.targets, *references]
+        if test_file:
+            if test_file.suffix != ".py" or test_file in self.targets:
+                raise ValueError("The test must be a read-only Python file")
+            if test_file not in self.files:
+                self.files.append(test_file)
+            if sys.platform != "darwin" or not Path("/usr/bin/sandbox-exec").is_file():
+                raise ValueError("Isolated tests require macOS sandbox-exec")
         self.contents = {}
-        self.changed = False
+        self.changed = set()
+        self.test_result = None
+        self.test_runs = 0
         for path in self.files:
             if path.parent != Path(".") or path.is_symlink() or not path.is_file():
                 raise ValueError("Use regular files in the current directory")
@@ -28,32 +68,51 @@ class Focused:
             raise ValueError("Combined context exceeds 12,000 characters")
 
     def settings(self):
+        names = ", ".join(path.name for path in self.targets)
+        fields = ["old", "new"] if len(self.targets) == 1 else ["file", "old", "new"]
+        tools = [
+            tool("read_files", "Read the authorized files together.", []),
+            tool("replace_block", f"Replace an exact, unique block in one of: {names}.", fields),
+        ]
+        instructions = "Tests run separately after review."
+        if self.test_file:
+            tools.append(tool("run_tests", f"Run {self.test_file.name} against the current files.", []))
+            instructions = "Run tests after the last edit. Report the result."
         return {
-            "isolatedDynamicTools": True, "dynamicTools": [
-                tool("read_files", "Read the authorized files together.", []),
-                tool("replace_block", f"Replace one exact, unique block in {self.target.name}.", ["old", "new"]),
-            ], "environments": [],
-            "baseInstructions": "Make the smallest requested edit. Read the files once, then replace one block.",
-            "developerInstructions": "Use only these tools. Tests run separately after review. Summarize briefly.",
+            "isolatedDynamicTools": True, "dynamicTools": tools, "environments": [],
+            "baseInstructions": "Make minimal edits. Read files once. Replace one block per file.",
+            "developerInstructions": f"Use only these tools. {instructions} Summarize briefly.",
         }
 
     def run(self, name, args):
         if name == "read_files" and args == {}:
             return "\n".join(f"--- {key}\n{text}" for key, text in self.contents.items())
-        if name != "replace_block" or set(args) != {"old", "new"}:
+        if name == "run_tests" and args == {} and self.test_file:
+            if self.test_runs >= 3:
+                raise ValueError("Test run limit reached")
+            self.test_runs += 1
+            self.test_result = None
+            self.test_result, output = run_test(self.contents, self.test_file.name)
+            return f"Test exit code {self.test_result}\n{output}"
+        fields = {"old", "new"} if len(self.targets) == 1 else {"file", "old", "new"}
+        if name != "replace_block" or set(args) != fields:
             raise ValueError("Unsupported operation")
+        target = Path(args.get("file", self.targets[0].name))
+        if target not in self.targets:
+            raise ValueError("File is not writable")
         old, new = args["old"], args["new"]
         if not isinstance(old, str) or not isinstance(new, str) or not old or old == new:
             raise ValueError("Expected distinct text blocks")
-        original = self.contents[self.target.name]
-        if self.changed or original.find(old) != original.rfind(old) or old not in original:
-            raise ValueError("Expected one unique match and one edit")
-        if self.target.is_symlink() or self.target.read_bytes().decode("utf-8") != original:
+        original = self.contents[target.name]
+        if target in self.changed or original.find(old) != original.rfind(old) or old not in original:
+            raise ValueError("Expected one unique match and one edit per file")
+        if target.is_symlink() or target.read_bytes().decode("utf-8") != original:
             raise ValueError("File changed since startup")
         updated = original.replace(old, new, 1)
         if len(updated.encode()) > 12000:
             raise ValueError("Result exceeds 12 KB")
-        save(self.target, updated, mode=self.target.stat().st_mode & 0o777)
-        self.contents[self.target.name] = updated
-        self.changed = True
+        save(target, updated, mode=target.stat().st_mode & 0o777)
+        self.contents[target.name] = updated
+        self.changed.add(target)
+        self.test_result = None
         return "Edit applied."

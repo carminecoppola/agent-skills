@@ -4,7 +4,7 @@ import sys
 import unittest
 from tempfile import TemporaryDirectory
 from pathlib import Path
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 HERE = Path(__file__).parent
 sys.path.insert(0, str(HERE.parent / "scripts"))
@@ -14,6 +14,7 @@ from summary import save_report
 from record import Record
 from analyze import summarize
 from focused import Focused
+from fixtures.decimal.check import Percentages
 
 
 def window(used, duration=300):
@@ -43,6 +44,31 @@ class FocusedTests(unittest.TestCase):
         self.assertEqual(self.reference.read_text(), "test")
         with self.assertRaises(ValueError):
             self.tools.run("replace_block", {"old": "new", "new": "other"})
+
+    def test_multiple_files_and_test_invalidation(self):
+        extra = Path("summary.py")
+        extra.write_text("before")
+        with patch("focused.sys.platform", "darwin"), patch.object(Path, "is_file", return_value=True):
+            tools = Focused([self.target, extra], [], self.reference)
+        with patch("focused.run_test", return_value=(0, "OK")) as runner:
+            tools.run("replace_block", {"file": "policy.py", "old": "old", "new": "new"})
+            tools.run("run_tests", {})
+            self.assertEqual(tools.test_result, 0)
+            tools.run("replace_block", {"file": "summary.py", "old": "before", "new": "after"})
+            self.assertIsNone(tools.test_result)
+            tools.run("run_tests", {})
+            self.assertEqual(runner.call_count, 2)
+            self.assertEqual(tools.test_result, 0)
+            self.assertEqual(extra.read_text(), "after")
+            with self.assertRaises(ValueError):
+                tools.run("run_tests", {"command": "other"})
+            with self.assertRaises(ValueError):
+                tools.run("replace_block", {"file": "check.py", "old": "test", "new": "other"})
+            self.assertEqual(self.reference.read_text(), "test")
+
+    def test_test_script_cannot_be_writable(self):
+        with self.assertRaises(ValueError):
+            Focused([self.target, self.reference], [], self.reference)
 
     def test_reject_ambiguous_stale_or_unauthorized_edits(self):
         self.target.write_text("aaa")

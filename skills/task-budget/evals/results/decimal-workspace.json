@@ -1,0 +1,130 @@
+{
+  "schema": 1,
+  "model": "gpt-6.2-sol",
+  "mode": "write",
+  "budget": "5",
+  "planned": 1,
+  "events": [
+    {
+      "ms": 0,
+      "turn": 0,
+      "kind": "baseline",
+      "used": {
+        "primary": "53",
+        "secondary": "15"
+      }
+    },
+    {
+      "ms": 1,
+      "turn": 1,
+      "kind": "start"
+    },
+    {
+      "ms": 4233,
+      "turn": 1,
+      "kind": "tokens",
+      "tokens": 12496,
+      "input": 12415,
+      "output": 81
+    },
+    {
+      "ms": 4233,
+      "turn": 1,
+      "kind": "quota",
+      "windows": [
+        "primary",
+        "secondary"
+      ],
+      "used": {
+        "primary": "53",
+        "secondary": "15"
+      }
+    },
+    {
+      "ms": 7935,
+      "turn": 1,
+      "kind": "tokens",
+      "tokens": 27164,
+      "input": 26931,
+      "output": 233
+    },
+    {
+      "ms": 7935,
+      "turn": 1,
+      "kind": "quota",
+      "windows": [
+        "primary",
+        "secondary"
+      ],
+      "used": {
+        "primary": "53",
+        "secondary": "15"
+      }
+    },
+    {
+      "ms": 9069,
+      "turn": 1,
+      "kind": "tokens",
+      "tokens": 41882,
+      "input": 41623,
+      "output": 259
+    },
+    {
+      "ms": 9069,
+      "turn": 1,
+      "kind": "quota",
+      "windows": [
+        "primary",
+        "secondary"
+      ],
+      "used": {
+        "primary": "53",
+        "secondary": "15"
+      }
+    },
+    {
+      "ms": 10830,
+      "turn": 1,
+      "kind": "tokens",
+      "tokens": 56731,
+      "input": 56414,
+      "output": 317
+    },
+    {
+      "ms": 10831,
+      "turn": 1,
+      "kind": "quota",
+      "windows": [
+        "primary",
+        "secondary"
+      ],
+      "used": {
+        "primary": "53",
+        "secondary": "15"
+      }
+    },
+    {
+      "ms": 10832,
+      "turn": 1,
+      "kind": "end",
+      "status": "completed"
+    },
+    {
+      "ms": 11535,
+      "turn": 1,
+      "kind": "read",
+      "used": {
+        "primary": "54",
+        "secondary": "15"
+      }
+    },
+    {
+      "ms": 11537,
+      "turn": 1,
+      "kind": "finish",
+      "status": "completed",
+      "tokens": 56731
+    }
+  ],
+  "verified": true
+}
