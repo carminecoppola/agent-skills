@@ -10,6 +10,7 @@ import time
 from pathlib import Path
 
 from policy import Budget, percent
+from guard import Guard
 from focused import Focused
 from record import Record, preview
 from summary import display, save_report
@@ -114,92 +115,132 @@ def read_quota(client, thread):
     snapshot = (response.get("rateLimitsByLimitId") or {}).get("codex", response["rateLimits"])
     if snapshot.get("limitId") != "codex":
         raise ValueError("Codex quota unavailable")
+    if snapshot.get("spendControlReached") is True or snapshot.get("rateLimitReachedType"):
+        raise ValueError("Account limit reached")
     return snapshot
 
 
-def run_turn(client, thread, budget, prompt, record=None):
+def run_turn(client, thread, budget, prompt, record=None, guard=None):
     worker = TestWorker(client, record)
+    guard = guard or Guard(budget)
+    guard.start()
     try:
-        return monitor_turn(client, thread, budget, prompt, record, worker)
+        return monitor_turn(client, thread, prompt, record, worker, guard)
     finally:
         worker.close()
 
 
-def monitor_turn(client, thread, budget, prompt, record, worker):
-    started = time.monotonic()
+def observe_quota(data, guard, record):
+    snapshot = data["rateLimits"]
+    if snapshot.get("limitId") != "codex":
+        return False
+    if snapshot.get("spendControlReached") is True or snapshot.get("rateLimitReachedType"):
+        guard.stop("quota")
+    budget = guard.budget
+    before = budget.current.copy()
+    try:
+        budget.update(snapshot, time.time(), sparse=True)
+    except (ValueError, KeyError, TypeError):
+        guard.stop("telemetry")
+        return False
+    complete = all(snapshot.get(key) for key in budget.windows)
+    if record:
+        record.event("quota", windows=[key for key in budget.windows if snapshot.get(key)])
+    return complete and before != budget.current
+
+
+def observe_tokens(data, guard, record):
+    update = data["tokenUsage"]
+    usage = update["total"]
+    guard.observe(usage)
+    if record and guard.last_usage is usage:
+        context = update.get("modelContextWindow")
+        if type(context) is not int or context < 0:
+            context = None
+        record.event("tokens", tokens=guard.tokens, input=usage["inputTokens"],
+                     output=usage["outputTokens"], cached=usage.get("cachedInputTokens"),
+                     cache_write=usage.get("cacheWriteInputTokens"),
+                     reasoning=usage.get("reasoningOutputTokens"), context_window=context)
+
+
+def monitor_turn(client, thread, prompt, record, worker, guard):
+    observations = guard.observations
     request = client.send("turn/start", {
-        "threadId": thread, "effort": "low", "input": [{"type": "text", "text": prompt}],
+        "threadId": thread, "effort": guard.effort, "input": [{"type": "text", "text": prompt}],
     })
     turn = None
-    usage = None
     stop = None
-    deadline = started + 30
+    deadline = time.monotonic() + guard.stale_seconds
     while True:
-        try:
-            message = client.next(max(0, deadline - time.monotonic()))
-        except queue.Empty:
-            if stop or not turn:
-                raise RuntimeError("Turn status unconfirmed")
-            reason = "Nessun aggiornamento completo della quota per 30 secondi"
-        else:
-            method = message.get("method")
-            data = message.get("params", {})
-            if "method" not in message and message.get("id") == request:
-                turn = message["result"]["turn"]["id"]
-            if method == "turn/started" and data["threadId"] == thread and turn is None:
-                turn = data["turn"]["id"]
-            if method == "turn/completed" and data["threadId"] == thread:
-                if data["turn"]["id"] == turn:
-                    status = data["turn"]["status"]
-                    if status == "completed" and stop:
-                        status = "completed_after_request"
-                    if record:
-                        record.event("end", status=status)
-                    return status, usage
-            if data.get("threadId") == thread and data.get("turnId") == turn:
-                if method == "item/agentMessage/delta":
-                    print(data["delta"], end="", flush=True)
-                if method == "thread/tokenUsage/updated":
-                    usage = data["tokenUsage"]["total"]
-                    if record:
-                        record.event("tokens", tokens=usage["totalTokens"],
-                                     input=usage["inputTokens"], output=usage["outputTokens"])
-                if record and method in ("item/started", "item/completed"):
-                    record.item(data["item"])
-            reason = None
-            if method == "account/rateLimits/updated":
-                snapshot = data["rateLimits"]
-                if snapshot.get("limitId") == "codex":
-                    try:
-                        if budget.update(snapshot, time.time(), sparse=True):
-                            reason = "Soglia di quota raggiunta"
-                        if record:
-                            record.event("quota", windows=[key for key in budget.windows if snapshot.get(key)])
-                        if not stop and all(snapshot.get(key) for key in budget.windows):
-                            deadline = time.monotonic() + 30
-                    except (ValueError, KeyError) as error:
-                        reason = str(error)
-            if not stop and not reason and time.monotonic() >= deadline:
-                reason = "Nessun aggiornamento completo della quota per 30 secondi"
-            if method == "item/tool/call" and "id" in message:
-                if (stop or reason or not turn or data.get("threadId") != thread
-                        or data.get("turnId") != turn or worker.active or data.get("namespace") is not None):
-                    client.reply(message["id"], error={"code": -32600, "message": "Inactive turn"})
-                else:
-                    worker.dispatch(message)
-            if "local_result" in message and worker.active and not stop and not reason:
-                worker.finish(message["local_result"])
-        if reason and not stop:
-            if not turn:
-                raise RuntimeError("Cannot confirm active turn")
-            report("\n", reason, "· Interruzione richiesta")
-            worker.cancel.set()
-            stop = client.send("turn/interrupt", {"threadId": thread, "turnId": turn})
-            if record:
-                record.event("interrupt", cause="quota" if reason == "Soglia di quota raggiunta" else "monitor")
-            deadline = time.monotonic() + 10
-        if stop and time.monotonic() >= deadline:
+        now = time.monotonic()
+        if not stop:
+            guard.check()
+            if now >= deadline:
+                guard.stop("stale")
+            if guard.reason:
+                if not turn:
+                    raise RuntimeError("Turn status unconfirmed")
+                worker.cancel.set()
+                report("\nInterruzione richiesta ·", guard.reason)
+                stop = client.send("turn/interrupt", {"threadId": thread, "turnId": turn})
+                if record:
+                    record.event("interrupt", cause=guard.reason)
+                deadline = time.monotonic() + 10
+        elif now >= deadline:
             raise RuntimeError("Interruption unconfirmed")
+        wait_until = deadline if stop else min(deadline, guard.deadline())
+        try:
+            message = client.next(max(0, wait_until - time.monotonic()))
+        except queue.Empty:
+            continue
+        method = message.get("method")
+        data = message.get("params", {})
+        if not method and message.get("id") == request:
+            started = message["result"]["turn"]["id"]
+            if turn and turn != started:
+                raise RuntimeError("Conflicting turn identifiers")
+            turn = started
+        if method == "turn/started" and data["threadId"] == thread and turn is None:
+            turn = data["turn"]["id"]
+        if method == "turn/completed" and data.get("threadId") == thread and turn:
+            if data["turn"]["id"] == turn:
+                status = data["turn"]["status"]
+                if status not in ("completed", "interrupted", "failed"):
+                    raise RuntimeError("Unknown terminal status")
+                if status == "completed" and stop:
+                    status = "completed_after_request"
+                if guard.max_tokens and observations == guard.observations:
+                    guard.stop("telemetry")
+                if record:
+                    record.event("end", status=status, cause=guard.check())
+                return status, guard.last_usage
+
+        if method == "account/rateLimits/updated":
+            if observe_quota(data, guard, record) and not stop:
+                deadline = time.monotonic() + guard.stale_seconds
+        active = turn and data.get("threadId") == thread and data.get("turnId") == turn
+        if active and method == "thread/tokenUsage/updated":
+            observe_tokens(data, guard, record)
+        if active and method == "item/agentMessage/delta":
+            print(data["delta"], end="", flush=True)
+        if active and method in ("item/started", "item/completed"):
+            item = data["item"]
+            if method == "item/started" and item["type"] in ("commandExecution", "fileChange",
+                    "mcpToolCall", "webSearch", "collabAgentToolCall", "dynamicToolCall"):
+                if not client.focused:
+                    guard.admit()
+                    if record:
+                        record.event("tool", tool="workspace")
+            if record:
+                record.item(item)
+        if method == "item/tool/call" and "id" in message:
+            if (not active or worker.active or data.get("namespace") is not None
+                    or guard.check() or time.monotonic() >= deadline or guard.admit()):
+                client.reply(message["id"], error={"code": -32600, "message": "Inactive turn"})
+            else:
+                worker.dispatch(message)
+        if "local_result" in message and worker.active and not guard.check() and time.monotonic() < deadline:
+            worker.finish(message["local_result"])
 
 
 class TestWorker:
@@ -218,6 +259,8 @@ class TestWorker:
             self.client.reply(message["id"], error={"code": -32600, "message": "Unsupported call"})
             return
         self.seen.add(call)
+        if self.record:
+            self.record.event("tool", tool=data.get("tool") if data.get("tool") in ("read_files", "replace_block", "run_tests") else "unknown")
         if data.get("tool") != "run_tests" or data.get("arguments") != {}:
             handle_tool(self.client, message, self.record)
             return
@@ -286,7 +329,9 @@ def handle_tool(client, message, record):
     reply_tool(client, message, success, text)
 
 
-def run_session(client, thread, budget, prompts, record=None):
+def run_session(client, thread, budget, prompts, record=None, guard=None):
+    guard = guard or Guard(budget)
+    guard.start()
     for index, prompt in enumerate(prompts, 1):
         if len(prompts) > 1:
             report(f"\nTurno {index}/{len(prompts)}")
@@ -294,7 +339,7 @@ def run_session(client, thread, budget, prompts, record=None):
             record.turn = index
             record.event("start")
             record.note("In corso")
-        status, usage = run_turn(client, thread, budget, prompt, record)
+        status, usage = run_turn(client, thread, budget, prompt, record, guard)
         try:
             reached = budget.update(read_quota(client, thread), time.time())
         except (RuntimeError, ValueError, KeyError, queue.Empty, OSError):
@@ -304,12 +349,21 @@ def run_session(client, thread, budget, prompts, record=None):
         if record:
             record.event("read")
             record.note(status)
-        if reached or status != "completed":
+        if reached or guard.check() or status != "completed":
+            if guard.check():
+                report("Limite osservato ·", guard.reason)
             if index < len(prompts):
                 remaining = len(prompts) - index
                 report("Sessione chiusa ·", "1 messaggio non inviato" if remaining == 1 else f"{remaining} messaggi non inviati")
             return 2, status, usage
     return 0, status, usage
+
+
+def positive(text):
+    value = int(text)
+    if value <= 0:
+        raise argparse.ArgumentTypeError("Usa un intero positivo")
+    return value
 
 
 def main():
@@ -329,7 +383,18 @@ def main():
     parser.add_argument("--checkpoint", type=Path, help="Nuovo promemoria locale con dati privati")
     parser.add_argument("--follow-up", action="append", default=[], help="Messaggio successivo nello stesso thread")
     parser.add_argument("prompt", nargs="?")
+    parser.add_argument("--model")
+    parser.add_argument("--effort", choices=["minimal", "low", "medium", "high", "xhigh"], default="low")
+    parser.add_argument("--max-tokens", type=positive)
+    parser.add_argument("--max-seconds", type=positive)
+    parser.add_argument("--max-tool-calls", type=positive)
+    parser.add_argument("--max-test-runs", type=positive, choices=range(1, 4))
+    parser.add_argument("--stale-seconds", type=positive, default=30)
+    parser.add_argument("--reserve-5h")
+    parser.add_argument("--reserve-week")
     args = parser.parse_args()
+    if args.max_test_runs and not args.test_file:
+        parser.error("--max-test-runs richiede --test-file")
     if args.check == bool(args.prompt):
         parser.error("Scegli --check oppure inserisci un prompt")
     if args.check and args.follow_up:
@@ -351,6 +416,8 @@ def main():
     if not fraction:
         parser.error("La percentuale deve essere positiva")
     focused = Focused(args.edit_file, args.reference, args.test_file) if args.edit_file else None
+    if focused and args.max_test_runs:
+        focused.max_tests = args.max_test_runs
     client = Client(focused)
     try:
         client.call("initialize", {
@@ -373,10 +440,18 @@ def main():
                 config={"web_search": "disabled", "features.multi_agent": False,
                         "features.plugins": False, "features.apps": False},
             )
+        if args.model:
+            settings["model"] = args.model
+            settings["allowProviderModelFallback"] = False
         session = start_thread(client, settings)
+        if args.model and session["model"] != args.model:
+            raise ValueError("Requested model not confirmed")
         thread = session["thread"]["id"]
         initial = read_quota(client, thread)
         budget = Budget(initial, fraction)
+        guard = Guard(budget, max_tokens=args.max_tokens, max_seconds=args.max_seconds,
+                      max_tool_calls=args.max_tool_calls, stale_seconds=args.stale_seconds,
+                      reserve_5h=args.reserve_5h, reserve_week=args.reserve_week, effort=args.effort)
         display(budget, "check" if args.check or args.plan else "start")
         if budget.update(initial, time.time()):
             raise ValueError("No remaining quota")
@@ -387,27 +462,32 @@ def main():
         prompts = [args.prompt, *args.follow_up]
         mode = "focused-test" if args.test_file else "focused" if focused else "isolated" if args.isolated else "write" if args.write else "read"
         preview(budget, prompts, mode, session["model"], args.history)
+        limits = guard.config()
+        limits["max_test_runs"] = focused.max_tests if focused and focused.test_file else None
+        report("Modalità", mode, "·", session["model"], "·", json.dumps(limits))
         if args.plan:
             if args.report:
                 save_report(args.report, budget, "check", None)
             return 0
         record = (Record(budget, prompts, args.checkpoint, args.metrics, session["model"], mode)
                   if args.checkpoint or args.metrics else None)
+        if record:
+            record.data.update(schema=2, limits=limits)
         try:
-            result, status, usage = run_session(client, thread, budget, prompts, record)
-        except (RuntimeError, ValueError, KeyError, queue.Empty, OSError, KeyboardInterrupt):
+            result, status, usage = run_session(client, thread, budget, prompts, record, guard)
+        except (RuntimeError, ValueError, KeyError, TypeError, queue.Empty, OSError, KeyboardInterrupt):
             if record:
                 record.note("Stato da verificare")
-                record.event("unconfirmed")
+                record.event("unconfirmed", cause=guard.reason)
             raise
-        if record:
-            record.event("finish", status=status, tokens=usage["totalTokens"] if usage else None)
         if focused and not focused.changed:
             report("Nessuna modifica applicata")
             result = 2
         if args.test_file and focused.test_result != 0:
             report("Test finale mancante o fallito")
             result = 2
+        if record:
+            record.event("finish", status=status, tokens=guard.tokens, cause=guard.check(), exit_code=result)
         if args.report:
             save_report(args.report, budget, status, usage)
         return result
