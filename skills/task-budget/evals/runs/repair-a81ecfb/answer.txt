@@ -1,0 +1,20 @@
+def percent(value):
+    text = str(value).strip().removesuffix("%").strip()
+    if "," in text and "." in text:
+        raise ValueError("Percentuale non valida")
+    try:
+        number = Decimal(text.replace(",", "."))
+    except InvalidOperation as error:
+        raise ValueError("Percentuale non valida") from error
+    if not number.is_finite() or not 0 <= number <= 100:
+        raise ValueError("Invalid percentage")
+    return number
+
+
+def number(value):
+    if value.is_zero():
+        return "0"
+    text = format(value, "f")
+    if "." in text:
+        text = text.rstrip("0").rstrip(".")
+    return text.replace(".", ",")
