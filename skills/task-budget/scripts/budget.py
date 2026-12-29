@@ -6,6 +6,8 @@ import queue
 import subprocess
 import sys
 import threading
+import tempfile
+import shutil
 import time
 from pathlib import Path
 
@@ -427,10 +429,39 @@ def preflight(args):
     return focused, mode, elapsed
 
 
+def doctor():
+    """Inspect generated bindings without opening a thread or reading an account."""
+    exe = shutil.which("codex")
+    if not exe:
+        raise ValueError("Codex CLI non trovata")
+    version = subprocess.check_output([exe, "--version"], stderr=subprocess.DEVNULL, timeout=10)
+    report(version.decode().strip())
+    with tempfile.TemporaryDirectory() as folder:
+        subprocess.run([exe, "app-server", "generate-ts", "--experimental", "--out", folder],
+                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=True, timeout=15)
+        root = Path(folder)
+        required = {
+            "ClientRequest": ("thread/start", "turn/start", "turn/interrupt", "account/rateLimits/read"),
+            "ServerNotification": ("thread/tokenUsage/updated", "account/rateLimits/updated"),
+            "v2/ThreadStartParams": ("isolatedDynamicTools", "dynamicTools", "environments"),
+            "v2/ThreadStartResponse": ("isolatedDynamicTools", "instructionSources"),
+            "v2/Thread": ("ephemeral", "environments"),
+        }
+        missing = []
+        for name, fields in required.items():
+            source = (root / f"{name}.ts").read_text(encoding="utf-8")
+            missing.extend(field for field in fields if field not in source)
+        if missing:
+            raise ValueError("Schema incompleto · " + ", ".join(missing))
+    report("Schema locale verificato · autenticazione e risposta runtime da verificare con --plan")
+    return 0
+
+
 def main():
     parser = argparse.ArgumentParser(description="Controlla la quota Codex durante una sessione.")
     parser.add_argument("--report", type=Path, help="Salva un resoconto HTML locale")
     parser.add_argument("--percent", default="5", help="Percentuale del residuo (predefinita 5)")
+    parser.add_argument("--doctor", action="store_true", help="Controlla lo schema CLI senza sessione")
     parser.add_argument("--check", action="store_true", help="Leggi la quota senza avviare un turno")
     modes = parser.add_mutually_exclusive_group()
     modes.add_argument("--isolated", action="store_true", help="Usa solo il testo fornito, senza strumenti")
@@ -464,6 +495,10 @@ def main():
     parser.add_argument("--reserve-5h")
     parser.add_argument("--reserve-week")
     args = parser.parse_args()
+    if args.doctor:
+        if len(sys.argv) != 2:
+            parser.error("Usa --doctor da solo")
+        return doctor()
     if args.resume_check:
         if len(sys.argv) != 3 or args.prompt or args.check:
             parser.error("Usa solo --resume-check e il checkpoint")
@@ -611,7 +646,7 @@ def main():
 if __name__ == "__main__":
     try:
         sys.exit(main())
-    except (OSError, KeyError, TypeError, queue.Empty, UnicodeError, json.JSONDecodeError):
+    except (OSError, KeyError, TypeError, queue.Empty, UnicodeError, json.JSONDecodeError, subprocess.SubprocessError):
         sys.exit("Controllo del budget non disponibile · verifica file e protocollo")
     except (ValueError, RuntimeError) as error:
         sys.exit(f"Controllo del budget non disponibile · {error}")
