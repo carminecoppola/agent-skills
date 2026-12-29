@@ -36,6 +36,7 @@ def main():
     parser.add_argument("output", type=Path, help="New directory for local artifacts")
     parser.add_argument("--percent", choices=["5", "10"], default="5")
     parser.add_argument("--plan", action="store_true")
+    parser.add_argument("--focused", action="store_true", help="Use only bounded file tools")
     parser.add_argument("--verify", action="store_true", help="Run the independent check after reviewing policy.py")
     args = parser.parse_args()
     folder = args.output.resolve()
@@ -58,8 +59,9 @@ def main():
         policy = work / "policy.py"
         policy.write_text(source)
         (work / "check.py").write_text(CHECK)
+        mode = ["--edit-file", "policy.py", "--reference", "check.py"] if args.focused else ["--write"]
         command = [sys.executable, "-B", str(ROOT / "scripts" / "budget.py"),
-                   "--percent", args.percent, "--write", PROMPT]
+                   "--percent", args.percent, *mode, PROMPT]
         if args.plan:
             return subprocess.call([*command, "--plan"], cwd=work)
         trace = folder / "metrics.json"

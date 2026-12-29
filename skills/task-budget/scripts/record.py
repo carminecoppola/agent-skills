@@ -7,9 +7,10 @@ import time
 from pathlib import Path
 
 
-def save(path, text):
+def save(path, text, mode=0o600):
     with tempfile.NamedTemporaryFile(dir=path.parent, mode="w", encoding="utf-8", delete=False) as file:
         file.write(text)
+        os.chmod(file.name, mode)
     os.replace(file.name, path)
 
 
@@ -94,6 +95,10 @@ def preview(budget, prompts, mode, model, history=None):
     print(f"Priorità · {prompts[0]}", file=sys.stderr)
     if mode == "isolated":
         scope = "Analisi del testo fornito. Per verificare sul progetto servono file e strumenti."
+    elif mode == "focused-test":
+        scope = "Una modifica per file autorizzato, con test Python in sandbox."
+    elif mode == "focused":
+        scope = "Una modifica mirata ai file autorizzati. Verifica e test dopo la revisione."
     elif mode == "write":
         scope = "Diagnosi e test mirato. Correzione e verifica estesa dipendono dal margine."
     else:
