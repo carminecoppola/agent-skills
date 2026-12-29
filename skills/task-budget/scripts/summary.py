@@ -2,7 +2,7 @@ from datetime import datetime
 from html import escape
 from pathlib import Path
 
-from policy import threshold
+from policy import margin, threshold
 
 
 STATUS = {
@@ -25,10 +25,10 @@ def number(value):
 
 
 def remaining(current, target):
-    difference = target - current
-    unit = "punto" if abs(difference) == 1 else "punti"
+    difference = margin(target, current)
+    unit = "punto" if difference.copy_abs() == 1 else "punti"
     if difference < 0:
-        return f"Superata di {number(-difference)} {unit}"
+        return f"Superata di {number(difference.copy_abs())} {unit}"
     if difference == 0:
         return "Soglia raggiunta"
     return "Resta 1 punto" if difference == 1 else f"Restano {number(difference)} punti"

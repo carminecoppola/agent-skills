@@ -1,7 +1,7 @@
 """Session-wide limits. A trigger latches until the session ends."""
 import time
 
-from policy import percent
+from policy import margin, percent
 
 
 class Guard:
@@ -29,7 +29,7 @@ class Guard:
             if len(keys) != 1:
                 raise ValueError("Requested reserve window unavailable")
             key = keys[0]
-            self.reserves[key] = 100 - percent(reserve)
+            self.reserves[key] = margin(100, percent(reserve))
             budget.targets[key] = min(budget.targets[key], self.reserves[key])
 
     def start(self):

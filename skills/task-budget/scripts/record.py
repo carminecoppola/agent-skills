@@ -6,6 +6,8 @@ import tempfile
 import time
 from pathlib import Path
 
+from policy import margin
+
 
 def save(path, text, mode=0o600, before_replace=None):
     file = tempfile.NamedTemporaryFile(dir=path.parent, mode="w", encoding="utf-8", newline="", delete=False)
@@ -135,7 +137,7 @@ Controlla le modifiche locali e l'esito dei comandi. Usa questo promemoria in un
 
 def preview(budget, prompts, mode, model, history=None):
     """Conservative scope guidance. Never convert tokens into plan percentages."""
-    margins = [target - initial for _, initial, _, target in budget.readings()]
+    margins = [margin(target, initial) for _, initial, _, target in budget.readings()]
     tight = min(margins) <= 1
     print(f"Priorità · {prompts[0]}", file=sys.stderr)
     if mode == "repair":
