@@ -1,0 +1,95 @@
+{
+  "schema": 2,
+  "model": "gpt-6.2-sol",
+  "mode": "focused-test",
+  "budget": "5",
+  "planned": 1,
+  "events": [
+    {
+      "ms": 0,
+      "turn": 0,
+      "kind": "baseline",
+      "used": {
+        "primary": "86",
+        "secondary": "19"
+      }
+    },
+    {
+      "ms": 3,
+      "turn": 1,
+      "kind": "start"
+    },
+    {
+      "ms": 2783,
+      "turn": 1,
+      "kind": "interrupt",
+      "cause": "telemetry"
+    },
+    {
+      "ms": 2787,
+      "turn": 1,
+      "kind": "tokens",
+      "tokens": 281,
+      "input": 267,
+      "output": 14,
+      "cached": 0,
+      "cache_write": 0,
+      "reasoning": 0,
+      "context_window": 475000
+    },
+    {
+      "ms": 2789,
+      "turn": 1,
+      "kind": "quota",
+      "windows": [
+        "primary",
+        "secondary"
+      ],
+      "used": {
+        "primary": "86",
+        "secondary": "19"
+      }
+    },
+    {
+      "ms": 2790,
+      "turn": 1,
+      "kind": "end",
+      "status": "interrupted",
+      "cause": "telemetry"
+    },
+    {
+      "ms": 3347,
+      "turn": 1,
+      "kind": "read",
+      "used": {
+        "primary": "86",
+        "secondary": "19"
+      }
+    },
+    {
+      "ms": 3352,
+      "turn": 1,
+      "kind": "finish",
+      "status": "interrupted",
+      "tokens": 281,
+      "cause": "telemetry",
+      "exit_code": 2
+    }
+  ],
+  "limits": {
+    "max_tokens": 1000,
+    "read_reserve": 1974,
+    "max_seconds": 120,
+    "max_tool_calls": null,
+    "stale_seconds": 30,
+    "effort": "low",
+    "targets": {
+      "primary": "86.7",
+      "secondary": "23.05"
+    },
+    "staged": false,
+    "max_test_runs": 2
+  },
+  "adaptive": false,
+  "preflight_ns": 146042
+}

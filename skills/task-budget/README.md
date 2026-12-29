@@ -48,6 +48,7 @@ python3 .agents/skills/task-budget/scripts/budget.py --plan --adaptive text \
 | `--percent` | Share of remaining quota at start, default 5. |
 | `--reserve-5h`, `--reserve-week` | Minimum percentage of the full window to keep available. Use the earlier threshold. Missing window blocks startup. |
 | `--max-tokens`, `--max-seconds` | Cumulative observed thread tokens and elapsed time from session start. Equality triggers a stop request. |
+| `--read-reserve` | Optional focused read gate with `--max-tokens`. Reserve a user-estimated next step before sending files. If the estimate exceeds the whole budget, stop immediately. Otherwise wait up to one second for the first usage event and stop on missing telemetry or insufficient headroom. See the [live timeout experiment](evals/runs/preventive-5f0ffae/README.md). |
 | `--max-tool-calls` | Allow N calls, reject the next focused request. Workspace tools are observed through selected item starts and may already be running. |
 | `--max-test-runs` | One to three focused test starts, default three. |
 | `--stale-seconds` | Default 30 seconds per turn without a complete changed quota reading. Repeats and partial readings do not refresh this timer. |
