@@ -665,14 +665,18 @@ def main():
         try:
             result, status, usage = run_session(client, thread, budget, [repair.prompt] if repair else prompts, record, guard)
             if repair and result == 0:
-                code, output = repair.verify_proposal(args.apply_tested, record)
-                report("Test locale · uscita", code, output)
-                result = 0 if code == 0 else 2
+                result, output = repair.verify_proposal(args.apply_tested, record, guard)
+                if repair.test_result is not None:
+                    report("Test locale · uscita", repair.test_result, output)
+                if guard.reason:
+                    report("Limite osservato ·", guard.reason)
                 if result == 0:
                     report("Correzione applicata" if args.apply_tested else "Proposta verificata · usa --diff")
-                if record:
+                else:
+                    report("Proposta incompleta · solo revisione")
+                if record and repair.test_result is not None:
                     record.item({"type": "commandExecution", "id": "local-test", "status": "completed",
-                                 "command": str(repair.test_file), "exitCode": code})
+                                 "command": str(repair.test_file), "exitCode": repair.test_result})
         except (RuntimeError, ValueError, KeyError, TypeError, queue.Empty, OSError, KeyboardInterrupt):
             if record:
                 record.event("unconfirmed", cause=guard.reason)

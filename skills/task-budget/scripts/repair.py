@@ -104,7 +104,7 @@ class Repair(Focused):
             compile(source, path.name, "exec")
         return updated
 
-    def verify_proposal(self, apply_tested, record):
+    def verify_proposal(self, apply_tested, record, guard):
         if len(self.answers) != 1:
             raise ValueError("Expected a single completed answer")
         self.verify_workspace()
@@ -113,14 +113,25 @@ class Repair(Focused):
         if not self.changed:
             raise ValueError("No changes proposed")
         self.write_proposal()
+        if guard.check():
+            return 2, "Test locale saltato · limite osservato"
         if record:
             record.event("test_start")
         self.test_result, output = self.test_job()()
         if record:
             record.event("test", exit_code=self.test_result)
         self.verify_workspace()
-        self.write_proposal(ready=self.test_result == 0)
-        if self.test_result == 0 and apply_tested:
+        ready = self.test_result == 0 and not guard.check()
+        self.write_proposal(ready=ready)
+        if ready and guard.check():
+            self.write_proposal(ready=False)
+            ready = False
+        if ready and apply_tested:
             self.artifact.verify()
             staging.apply(self.stage)
-        return self.test_result, output
+        if record:
+            record.event("proposal", ready=ready, applied=ready and apply_tested)
+            record.item({"type": "fileChange", "id": "local-repair",
+                         "status": "completed" if ready and apply_tested else "staged",
+                         "changes": [{"path": str(path)} for path in self.targets if path in self.changed]})
+        return (0 if ready else 2), output

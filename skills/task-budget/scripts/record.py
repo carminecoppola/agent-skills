@@ -95,6 +95,14 @@ class Record:
         actions = "\n".join(self.actions.values()) or "Nessuna modifica o comando segnalato."
         pending = self.prompts[self.turn:] if status in ("completed", "completed_after_request") else self.prompts[self.turn - 1:]
         next_step = pending[0] if pending else "Verifica il risultato e i test prima di proseguire."
+        if self.data["mode"] == "repair" and self.exit_code is not None:
+            proposal = next((e for e in reversed(self.data["events"]) if e["kind"] == "proposal"), None)
+            if self.exit_code:
+                next_step = "Verifica il limite e il test locale. Controlla la proposta, se presente, prima di riprovare."
+            elif proposal and proposal["applied"]:
+                next_step = "Correzione applicata. Controlla il diff e le eventuali verifiche di progetto mancanti."
+            else:
+                next_step = "Controlla la proposta con --diff. Applica con --apply solo dopo la revisione."
         quota = "\n".join(f"{label} · {current}% usato, soglia {target}%"
                           for label, _, current, target in self.budget.readings())
         if self.checkpoint.path.suffix == ".json":
