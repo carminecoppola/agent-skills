@@ -25,7 +25,12 @@ Two historical comparisons on macOS, Codex CLI 0.180.0-alpha.5.1, gpt-6.2-sol, l
 | [Single-file quota repair](skills/task-budget/evals/README.md#pilot-02--focused-edit) | 52,710 | 2,913 | 94.5% |
 | [Two-file decimal repair](skills/task-budget/evals/README.md#pilot-03--two-files-and-tests) | 56,731 | 8,698 | 84.7% |
 
-The first comparison also changed when tests ran. Neither comparison establishes typical savings or a corresponding reduction in plan quota. All four historical runs finished without an observed crossing. The [schema 2 smoke test](skills/task-budget/evals/runs/smoke-1bed670/README.md) repeated the decimal repair with the updated controller. Both solutions passed independent verification. Focused used 8,642 total tokens versus 54,969 for workspace (84.28% fewer). Input minus cached input fell from 4,422 to 2,420 (45.27% fewer). Neither session crossed a threshold. Real interruption behavior remains unmeasured.
+The first comparison also changed when tests ran. Neither comparison establishes typical savings or a corresponding reduction in plan quota. All four historical runs finished without an observed crossing. The [schema 2 smoke test](skills/task-budget/evals/runs/smoke-1bed670/README.md) repeated the decimal repair with the updated controller. Both solutions passed independent verification. Focused used 8,642 total tokens versus 54,969 for workspace (84.28% fewer). Input minus cached input fell from 4,422 to 2,420 (45.27% fewer). Neither session crossed a threshold.
+
+Two separate live runs used a 1,000-token threshold.
+
+- [Focused editing](skills/task-budget/evals/runs/stop-9104de5/README.md) reported 281 tokens, then 2,255. Codex confirmed interruption after the controller observed an excess of 1,255 tokens. The task was incomplete and no test ran.
+- [Isolated function repair](skills/task-budget/evals/runs/threshold-0f320e9/README.md) selected one Python function, generated a proposal and tested it locally before applying it to a disposable copy. It used 347 tokens and passed independent checks. The [repair workflow](skills/task-budget/README.md#repair-a-python-function-with-a-short-prompt) targets small, explicitly named functions. This was a different task.
 
 ```sh
 python3 -B skills/task-budget/evals/analyze.py --historical

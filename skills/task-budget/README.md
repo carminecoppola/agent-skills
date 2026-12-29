@@ -45,7 +45,7 @@ python3 .agents/skills/task-budget/scripts/budget.py --plan --adaptive text \
 | `--adaptive text` | Self-contained input, isolated thread, zero tools. |
 | `--adaptive files` | Read-only with references, focused editing with explicit targets. Missing dependencies require a new scope. |
 | `--adaptive workspace` | Read-only unless explicitly combined with `--write`. |
-| `--percent` | Share of remaining quota at start, default 5. |
+| `--percent` | Share of remaining quota at start, default 5. Percentages accept up to 100 fractional digits after trimming trailing zeros. |
 | `--reserve-5h`, `--reserve-week` | Minimum percentage of the full window to keep available. Use the earlier threshold. Missing window blocks startup. |
 | `--max-tokens`, `--max-seconds` | Cumulative observed thread tokens and elapsed time from session start. Equality triggers a stop request. |
 | `--read-reserve` | Optional focused read gate with `--max-tokens`. Reserve a user-estimated next step before sending files. If the estimate exceeds the whole budget, stop immediately. Otherwise wait up to one second for the first usage event and stop on missing telemetry or insufficient headroom. See the [live timeout experiment](evals/runs/preventive-5f0ffae/README.md). |
@@ -71,7 +71,7 @@ python3 .agents/skills/task-budget/scripts/budget.py \
 
 The selector matches top-level Python function names in the task. Use repeatable `--function NAME` to resolve ambiguity, and repeat `--repair-file` for several files. The preflight lists the selection. Up to four distinct, undecorated functions and relevant imports are sent with the task, within 3,000 characters. Tests and references remain local. Describe the expected behavior explicitly. Use `--reference` for local test dependencies. The regular focused file limits apply.
 
-The controller requires a single completed answer containing just the selected functions. It checks signatures, syntax and scope, and restricts new imports to standard-library modules already imported by the file. The AST checks are structural. Use trusted code and review the diff before applying. The local test runs once on a temporary copy after a successful turn and final quota check. Failed tests leave a review-only proposal. Use `--diff` and `--apply` as below, or explicitly add `--apply-tested` for automatic application after a successful test. A passing test covers only its assertions. The token threshold remains observational.
+The controller requires a single completed answer containing just the selected functions. It checks signatures, syntax and scope, and restricts new imports to standard-library modules already imported by the file. The AST checks are structural. Use trusted code and review the diff before applying. The local test runs once on a temporary copy after a successful turn and final quota check. Missing token telemetry blocks the test and application. Failed tests or a deadline reached during verification leave a review-only proposal. Use `--diff` and `--apply` as below, or explicitly add `--apply-tested` for automatic application after a successful test. A passing test covers only its assertions. The token threshold remains observational.
 
 [Single live repair and offline replay](evals/runs/threshold-0f320e9/README.md)
 
@@ -121,7 +121,7 @@ For each available plan window the controller fixes a threshold at startup. With
 
 The controller writes model text to stdout and an Italian summary to stderr. Add `--report budget.html` to save a standalone HTML report alongside the terminal summary. Choose a new file name. The report compares 5% and 10% thresholds against the same account reading. The effective quota target also reflects any configured reserve.
 
-Exit code 0 means the turn completed below the observed thresholds. Code 2 indicates interruption, an incomplete turn, a reached threshold, a focused editing session with no proposed edit or a missing or failed requested test. Code 1 indicates an unavailable measurement or unconfirmed status.
+Exit code 0 means the turn completed below the observed thresholds and any required verification passed. Code 2 indicates interruption, an incomplete turn, a reached threshold, missing token events with a token limit, a focused editing session with no proposed edit or a missing or failed requested test. Code 1 indicates a controller error, unavailable quota or unconfirmed status.
 
 ## Prototype results
 

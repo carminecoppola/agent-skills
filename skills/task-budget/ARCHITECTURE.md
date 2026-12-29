@@ -15,6 +15,8 @@ flowchart TD
     I --> M
     M -->|Terminal event| A[Read quota and process late events]
     A -->|Allowed follow-up| G
+    A -->|Successful isolated repair| L[Validate functions and test a temporary copy]
+    L --> B
     A -->|Finish or stop| S[Private checkpoint and optional metrics]
     F --> B[Private proposal]
     B --> V[Review diff and verify]
@@ -31,15 +33,17 @@ flowchart TD
 - **File safety.** Focused mode accepts small UTF-8 regular files in the current directory. It rejects links, ambiguous matches and changed identities, permissions or contents. The same-directory replacement preserves ordinary mode bits. Controller-owned artifacts are checked for external changes before replacement. Ownership, ACLs and extended attributes may change. The final check and atomic rename are separate operations. Use a quiet workspace and trusted local proposals. Multi-file application is sequential. A crash between a write and journal update can leave incomplete metadata. Inspect current files before any recovery.
 - **Recovery.** Markdown is a manual note. JSON checkpoints contain private goals, actions, measurements and focused input fingerprints. Explicit recovery checks file content and permissions before starting a new read-only thread. It does not replay tools. Staged and distributed workspace recovery requires manual review. Keep notes and proposals outside the repository. Metrics exclude task text and paths by design. Review shared fields such as the model name and usage before publishing.
 - **Adaptive routing.** Explicit text, file and workspace scopes avoid another model call. Unknown dependencies or oversized inputs require a new decision. History guides the preview. Quota can block the selected mode. No automatic permission escalation.
+- **Function repair.** One isolated turn receives selected functions and relevant imports. Tests and references remain local. The controller checks syntax and signatures, stages a private proposal and runs the trusted test on a copy. A failed test or expired deadline blocks automatic application. The deadline is checked around local verification. The local runner has its own ten-second timeout. The final account read precedes this test.
+- **Precision.** A fixed arithmetic context preserves the product of two percentages with up to 100 fractional digits each and the division by 100. This avoids allocating precision proportional to a user-supplied exponent. The [historical generated patch](evals/runs/threshold-0f320e9/README.md) remains an experimental artifact.
 
 ## Compatibility and validation
 
 | Component | Evidence |
 |---|---|
 | Historical controller | Live pilots on macOS, Codex CLI 0.180.0-alpha.5.1 |
-| Current controller | 56 offline tests on macOS, Python 3.13 and 3.14. Synthetic stdio server and local CLI bindings verified. The [live smoke](evals/runs/smoke-1bed670/README.md) verified two completed repairs without interruption. |
+| Current controller | 67 local offline tests on macOS, Python 3.13.3 and 3.14.8. The synthetic server exercised the real macOS runner, application and rollback. See [live interruption](evals/runs/stop-9104de5/README.md) and [isolated repair](evals/runs/threshold-0f320e9/README.md) for earlier revisions. |
 | Focused tests | macOS sandbox-exec only. Local synthetic process cancellation and bounded output checked. Requires trusted test code. The profile restricts networking, writes and selected paths. It is not a general untrusted-code sandbox. |
-| Linux and Windows | Offline matrix configured. Results pending. No claim of equivalent sandboxing. |
+| Hosted CI | [Run 52508865319](https://github.com/carminecoppola/agent-skills/actions/runs/52508865319) on 9104de5 passed Ubuntu 3.10 and 3.13 and Windows 3.13. The macOS 3.13 job was cancelled. The current branch needs a fresh matrix. |
 | Other Codex releases | Experimental APIs may change. Run --doctor and validate startup with --plan. |
 | Agensi | [Setup guide](https://www.agensi.io/learn/installation) covers local skills and MCP. Local scripts require Python, filesystem access, subprocesses, a signed-in CLI and intact relative paths. MCP delivery alone does not establish those capabilities. Verify packaging and Apache-2.0 distribution terms before listing. No integration test or marketplace publication. |
 
