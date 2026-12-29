@@ -1,0 +1,33 @@
+{
+  "case": "decimal",
+  "arm": "A",
+  "repeat": 1,
+  "order": 2,
+  "model_requested": "gpt-6.2-sol",
+  "cli": "codex-cli 0.180.0-alpha.5.1",
+  "os": "Darwin",
+  "python": "3.14.8",
+  "concurrent": "yes",
+  "prompt_sha256": "eed0879dba6cc890e1cf375564951e9c0ea3171a147a9b54ba9de66a57d2d46e",
+  "input_sha256": {
+    "policy.py": "ef11bc91ad245dd9fc9378ee9abb703051565479bb3c175d8f5733e7cf610e07",
+    "summary.py": "aabdd36a1d34d43e766710b5b8dda00398cc8e4c48174a64dc7935f63338a141",
+    "check.py": "2f75536377901a1ea391f5cfb1964c636c241e321df6dba139f1d5148a0a116f"
+  },
+  "oracle_sha256": "5793b4ed5e2056d40cacf0e97b6a4d2c3d0358545d9910944305d919e234c442",
+  "tool_scope": "workspace",
+  "max_tokens": 70000,
+  "controller_sha256": {
+    "budget.py": "d26a9259090226fe94d89d798f83493fcb1ff2e8a7a0aaf6f162e55e1d455cc9",
+    "focused.py": "7e3017960b85a3b515c894539164dc28714b0c8c95afbd746244f897b3eba9c4",
+    "guard.py": "1b0327dec53f73cb99a26237f1f2da34bf9e0ec8077157abfa41112ef3431e80",
+    "policy.py": "49c6e6083c298801cc3254805e5f862187a7373921984a5116aa45522125d93d",
+    "record.py": "67f38e270d92c1498352692dc72fb5082a9ea929bf53f9762d318064895f03b6",
+    "recovery.py": "4617123212c415f19b3b15012bdd1bd449e490cc4ca2030bddedc4e10eb7d492",
+    "staging.py": "ca6ad630dc61af5def0b197c489a387251cfe992e7db37cde6b09ceb8794cf1e",
+    "summary.py": "41a5a51ab4d8b17ed1edd4140184ab3acaca0405413b4f63b3d1d9b25fc81e19"
+  },
+  "exit_code": 0,
+  "elapsed_ms": 12445,
+  "verified": true
+}

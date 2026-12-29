@@ -37,7 +37,7 @@ flowchart TD
 | Component | Evidence |
 |---|---|
 | Historical controller | Live pilots on macOS, Codex CLI 0.180.0-alpha.5.1 |
-| Current controller | 56 offline tests on macOS, Python 3.13 and 3.14. Synthetic stdio server and local CLI bindings verified. |
+| Current controller | 56 offline tests on macOS, Python 3.13 and 3.14. Synthetic stdio server and local CLI bindings verified. The [live smoke](evals/runs/smoke-1bed670/README.md) verified two completed repairs without interruption. |
 | Focused tests | macOS sandbox-exec only. Local synthetic process cancellation and bounded output checked. Requires trusted test code. The profile restricts networking, writes and selected paths. It is not a general untrusted-code sandbox. |
 | Linux and Windows | Offline matrix configured. Results pending. No claim of equivalent sandboxing. |
 | Other Codex releases | Experimental APIs may change. Run --doctor and validate startup with --plan. |

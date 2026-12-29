@@ -4,7 +4,7 @@
 
 1. Review the [baseline](skills/task-budget/evals/BASELINE.md) and [architecture](skills/task-budget/ARCHITECTURE.md). Resolve the PR dependency. Check the git diff for private files and keep historical traces unchanged.
 2. With publication approval, submit the research branch for review. Require all offline CI jobs to pass. Check installer, manifest and script paths on each platform. Keep macOS test execution explicitly platform-specific.
-3. With separate budget approval, perform the [two-run smoke](skills/task-budget/evals/PROTOCOL.md). Confirm actual isolation and independent correctness. Record incomplete and unsuccessful runs. Keep the evidence for any threshold crossing, including missing acknowledgements.
+3. Review the [completed two-run smoke](skills/task-budget/evals/runs/smoke-1bed670/README.md). Confirm actual isolation and independent correctness. Record incomplete and unsuccessful runs. Keep the evidence for any threshold crossing, including missing acknowledgements.
 4. Review the release notes and privacy checklist. Publish only after explicit approval. Include the license, skill manifest, scripts, local usage guide, known limits and offline demo. Mark all current results by controller version.
 5. Next research milestones include an authorized randomized block, separate plain CLI and native goal controls, repeated trials with fixed inputs, cancellation latency and overshoot under realistic work. Revisit automatic scope selection only if the measured outcomes support it.
 
