@@ -1,11 +1,41 @@
 # Agent Skills
 
-Open-source skills for coding agents, with reproducible experiments and documented limits.
+**Budget-Aware Agent Execution for Codex.** A small repair can repeatedly send a large workspace context to a model. Account quota can also change while a task is running. [task-budget](skills/task-budget/README.md) restricts inputs and tools, watches observed limits and preserves a recovery point for review.
 
-| Skill | Purpose | Status | Guide |
-|---|---|---|---|
-| task-budget | Allocate a share of remaining Codex plan quota to a task | Experimental | [Install and run](skills/task-budget/README.md) · [Results and protocol](skills/task-budget/evals/README.md) |
+Use `$task-budget` for guidance in a chat. For automatic intervention, the optional Python controller manages its own Codex App Server session. It can ask Codex to interrupt a turn, skip follow-ups and hold a proposed patch for review. Usage dashboards help plan work. This controller acts on events during the managed session.
 
-**First pilot.** A verified fix took 52,710 tokens. Four account notifications showed the same quota throughout the turn. No threshold was reached. The experiment measures what the client can observe, including when that evidence is insufficient to evaluate an interruption.
+## Try it offline
 
-See [contributing](CONTRIBUTING.md) for offline tests and privacy guidance. Licensed under [Apache 2.0](LICENSE).
+From a checkout, with Python 3.10+ and no credentials required.
+
+```sh
+python3 -B skills/task-budget/evals/demo.py
+python3 -B skills/task-budget/scripts/budget.py --preflight --adaptive text "Check a calculation"
+python3 -B -m unittest discover -s skills/task-budget/evals
+```
+
+The demo uses a synthetic server and temporary files. It shows a diff, applies it, rolls it back and blocks application at a token threshold. See the [installation and usage guide](skills/task-budget/README.md) for a project-local installation, quota checks, staged edits and recovery.
+
+## Measured results
+
+Two historical comparisons on macOS, Codex CLI 0.180.0-alpha.5.1, gpt-6.2-sol, low reasoning. Each mode ran once per task. Both outputs passed independent checks.
+
+| Task | Workspace total | Focused total | Reduction |
+|---|---:|---:|---:|
+| [Single-file quota repair](skills/task-budget/evals/README.md#pilot-02--focused-edit) | 52,710 | 2,913 | 94.5% |
+| [Two-file decimal repair](skills/task-budget/evals/README.md#pilot-03--two-files-and-tests) | 56,731 | 8,698 | 84.7% |
+
+The first comparison also changed when tests ran. Neither comparison establishes typical savings or a corresponding reduction in plan quota. All four historical runs finished without an observed crossing. The current controller has offline validation. Live validation of the new controls is pending.
+
+```sh
+python3 -B skills/task-budget/evals/analyze.py --historical
+python3 -B skills/task-budget/evals/bench.py --seed 42 --repeats 1
+```
+
+The second command prints a schedule only. Read the [protocol](skills/task-budget/evals/PROTOCOL.md) before any live experiment.
+
+## Limits and contributions
+
+Account readings are rounded and shared. Token events can arrive late. Interruptions are best effort and overshoot is possible. Focused Python tests require macOS sandbox-exec and trusted inputs. See the [architecture and compatibility notes](skills/task-budget/ARCHITECTURE.md), [baseline](skills/task-budget/evals/BASELINE.md) and [public evidence](skills/task-budget/evals/RESEARCH.md).
+
+[Contribute](CONTRIBUTING.md) · [Changelog](CHANGELOG.md) · [Roadmap and release proposal](RELEASE.md) · [Apache 2.0](LICENSE)
