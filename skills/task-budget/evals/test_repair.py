@@ -58,6 +58,23 @@ class RepairTests(unittest.TestCase):
             with self.subTest(text=text), self.assertRaises(ValueError):
                 self.repair.proposed(text)
 
+    def test_return_annotation_presence_is_part_of_signature(self):
+        for original, proposed in (("", " -> None"), (" -> None", ""), (" -> int", " -> str")):
+            with self.subTest(original=original, proposed=proposed):
+                source = f"def add(a, b){original}: return a - b\n"
+                self.file.write_text(source)
+                with patch("focused.sys.platform", "darwin"), patch.object(Path, "is_file", return_value=True):
+                    repair = Repair([self.file], [], self.repair.test_file, self.stage, "Fix add")
+                repair.answers.append(f"def add(a, b){proposed}: return a + b")
+                with patch("focused.run_test", return_value=(0, "OK")) as run, \
+                        self.assertRaisesRegex(ValueError, "Signature"):
+                    repair.verify_proposal(True, None, self.guard)
+                run.assert_not_called()
+                self.assertFalse(self.stage.exists())
+                self.assertEqual(self.file.read_text(), source)
+                self.assertIn("return a + b", repair.proposed(
+                    f"def add(a, b){original}: return a + b")[self.file.name])
+
     def test_stale_source(self):
         self.file.write_text("user change")
         with self.assertRaises(ValueError):

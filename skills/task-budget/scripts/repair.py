@@ -22,6 +22,11 @@ def segment(text, node):
     return ast.get_source_segment(text, node)
 
 
+def signature(node):
+    returns = ast.dump(node.returns) if node.returns is not None else None
+    return ast.dump(node.args), returns
+
+
 class Repair(Focused):
     def __init__(self, targets, references, test, stage, task, names=None):
         super().__init__(targets, references, test, stage)
@@ -75,8 +80,7 @@ class Repair(Focused):
         updated = self.contents.copy()
         for node in nodes:
             path, original = self.selected[node.name]
-            if (node.decorator_list or ast.dump(node.args) != ast.dump(original.args)
-                    or ast.dump(node.returns or ast.Constant(None)) != ast.dump(original.returns or ast.Constant(None))
+            if (node.decorator_list or signature(node) != signature(original)
                     or getattr(node, "type_params", []) or getattr(original, "type_params", [])):
                 raise ValueError("Signature or decorator changed")
             allowed = self.imports[path]
