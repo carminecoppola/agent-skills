@@ -61,6 +61,7 @@ class Client:
         if "method" in message and "id" in message:
             if message["method"] != "item/tool/call":
                 self.reply(message["id"], error={"code": -32601, "message": "Unsupported request"})
+                return {}
         if "error" in message:
             raise RuntimeError(message["error"]["message"])
         return message
@@ -74,7 +75,9 @@ class Client:
         deadline = time.monotonic() + 15
         while True:
             message = self.next(max(0, deadline - time.monotonic()))
-            if message.get("id") == request and "result" in message:
+            if message.get("method") == "item/tool/call" and "id" in message:
+                self.reply(message["id"], error={"code": -32600, "message": "Inactive turn"})
+            if "method" not in message and message.get("id") == request and "result" in message:
                 return message["result"]
 
     def close(self):
@@ -84,6 +87,18 @@ class Client:
         except subprocess.TimeoutExpired:
             self.process.kill()
             self.process.wait()
+
+
+def start_thread(client, settings):
+    session = client.call("thread/start", settings)
+    thread = session["thread"]
+    if thread.get("ephemeral") is not True:
+        raise ValueError("Codex did not confirm an ephemeral thread")
+    if settings.get("isolatedDynamicTools"):
+        if (session.get("isolatedDynamicTools") is not True or thread.get("environments") != []
+                or session.get("instructionSources") != [] or thread.get("path") is not None):
+            raise ValueError("Codex did not confirm tool isolation")
+    return session
 
 
 def read_quota(client, thread):
@@ -115,7 +130,7 @@ def run_turn(client, thread, budget, prompt, record=None):
         else:
             method = message.get("method")
             data = message.get("params", {})
-            if message.get("id") == request:
+            if "method" not in message and message.get("id") == request:
                 turn = message["result"]["turn"]["id"]
             if method == "turn/started" and data["threadId"] == thread:
                 turn = data["turn"]["id"]
@@ -279,9 +294,7 @@ def main():
                 config={"web_search": "disabled", "features.multi_agent": False,
                         "features.plugins": False, "features.apps": False},
             )
-        session = client.call("thread/start", settings)
-        if focused and session.get("isolatedDynamicTools") is not True:
-            raise ValueError("Codex did not confirm tool isolation")
+        session = start_thread(client, settings)
         thread = session["thread"]["id"]
         initial = read_quota(client, thread)
         budget = Budget(initial, fraction)
