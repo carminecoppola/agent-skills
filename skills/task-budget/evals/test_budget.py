@@ -141,10 +141,13 @@ class BudgetTests(unittest.TestCase):
                 {"kind": "finish", "turn": 1, "status": "completed"},
             ]}
         result = summarize([trace("quota", "25", True), trace("read", "24", True),
-                            trace("read", "23", None), trace("read", "22", False)])
+                            trace("read", "23", None), trace("read", "22", False),
+                            trace("read", "21", True)])
         self.assertEqual(result["first_seen_after_turn"], 1)
         self.assertEqual(result["first_seen_during_turn"], 1)
         self.assertEqual(result["overshoots"], 1)
+        self.assertFalse(result["per_run"][1]["success"])
+        self.assertTrue(result["per_run"][-1]["success"])
         self.assertEqual(result["verified_within_budget"], 1)
         self.assertEqual(result["unverified"], 1)
 
