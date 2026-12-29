@@ -48,3 +48,34 @@ class CompareTests(unittest.TestCase):
         self.assertEqual(result["excess_pp"]["primary"], "1")
         self.assertEqual(result["token_excess"], 2)
         self.assertFalse(result["success"])
+
+    def test_observed_threshold_overrides_success_exit(self):
+        for total in (99, 100, 120):
+            with self.subTest(total=total):
+                candidate = run("C", total)
+                result = candidate[1]
+                self.assertEqual(result["success"], total < 100)
+                self.assertEqual(result["token_excess"], max(0, total - 100))
+                pair = compare([run("A", 80), candidate])["paired_vs_A"][0]
+                self.assertEqual(pair["both_verified_in_budget"], total < 100)
+                if total >= 100:
+                    self.assertIsNone(pair["saving_pct"])
+
+    def test_missing_or_inconsistent_usage_excludes_success(self):
+        trace = {"schema": 2, "planned": 1, "verified": True, "budget": "5",
+                 "limits": {"max_tokens": 100}}
+        baseline = {"kind": "baseline", "used": {"primary": "20"}}
+        read = {"kind": "read", "used": {"primary": "21"}}
+        finish = {"kind": "finish", "turn": 1, "status": "completed", "exit_code": 0}
+        for totals in ([], [120, 60], [80, 60]):
+            with self.subTest(totals=totals):
+                usage = [{"kind": "tokens", "tokens": n} for n in totals]
+                result = evaluate({**trace, "events": [baseline, *usage, read, finish]})
+                self.assertIs(result["success"], False)
+                if totals:
+                    self.assertEqual(result["token_excess"], max(0, max(totals) - 100))
+        usage = {"kind": "tokens", "tokens": 80}
+        result = evaluate({**trace, "events": [baseline, usage, read, {**finish, "tokens": 120}]})
+        self.assertFalse(result["success"])
+        self.assertEqual(result["token_excess"], 20)
+        self.assertFalse(evaluate({**trace, "events": [baseline, usage, finish]})["success"])

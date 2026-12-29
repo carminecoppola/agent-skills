@@ -30,23 +30,35 @@ def evaluate(trace):
     last = events[-1]
     complete = last["kind"] == "finish"
     verified = trace.get("verified")
-    success = (complete and verified is True and last["status"] == "completed"
-               and last["turn"] == trace["planned"] and max(excess.values()) <= 0
-               and last.get("exit_code", 0) == 0 and not last.get("cause"))
     tokens = [event for event in events if event["kind"] == "tokens"]
     usage = tokens[-1] if tokens else {}
     end = next((event for event in reversed(events) if event["kind"] == "end"), {})
     requested = [event for event in events if event["kind"] == "interrupt"]
     limit = trace.get("limits", {}).get("max_tokens")
+    totals = [event.get("tokens") for event in tokens]
+    if complete and last.get("tokens") is not None:
+        totals.append(last["tokens"])
+    valid_totals = [n for n in totals if type(n) is int and n >= 0]
+    peak = max(valid_totals, default=None)
+    consistent = (len(valid_totals) == len(totals)
+                  and all(a <= b for a, b in zip(valid_totals, valid_totals[1:]))
+                  and (not tokens or last.get("tokens") in (None, usage.get("tokens"))))
+    token_reached = peak >= limit if limit and peak is not None else None
+    final_read = readings[-1]["kind"] == "read"
+    success = (complete and verified is True and last["status"] == "completed"
+               and last["turn"] == trace["planned"] and final_read and first is None
+               and last.get("exit_code", 0) == 0 and not last.get("cause")
+               and consistent and (not limit or (bool(tokens) and token_reached is False)))
     return {
         "timing": timing,
         "status": last.get("status", "unconfirmed"), "cause": last.get("cause"),
         "initial": initial, "last_observed": readings[-1]["used"],
-        "final_read": readings[-1]["kind"] == "read",
+        "final_read": final_read,
         "total": usage.get("tokens"), "input": usage.get("input"), "output": usage.get("output"),
         "cached": usage.get("cached"), "reasoning": usage.get("reasoning"),
         "context_window": usage.get("context_window"),
-        "token_excess": max(0, usage["tokens"] - limit) if limit and usage else None,
+        "token_threshold_reached": token_reached,
+        "token_excess": max(0, peak - limit) if token_reached is not None else None,
         "elapsed_ms": end.get("ms"), "events": len(tokens),
         "tool_calls": sum(e["kind"] == "tool" for e in events) if trace.get("schema", 1) >= 2 else None,
         "test_runs": sum(e["kind"] == "test_start" for e in events) if trace.get("schema", 1) >= 2 and trace.get("mode") in ("focused-test", "repair") else None,
