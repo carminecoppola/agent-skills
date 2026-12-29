@@ -41,8 +41,12 @@ for raw in sys.stdin:
             sys.exit(1)
         result = dict(turn=dict(id="u"))
         send(id=msg["id"], result=result)
-        send(method="item/tool/call", id=msg["id"], params=dict(
-            threadId="t", turnId="u", callId="c", tool="replace_block", arguments=dict(old="old", new="new")))
+        if sys.argv[1] == "repair":
+            send(method="item/completed", params=dict(threadId="t", turnId="u", item=dict(
+                type="agentMessage", id="a", phase="final_answer", text="def add(a,b): return a + b")))
+        else:
+            send(method="item/tool/call", id=msg["id"], params=dict(
+                threadId="t", turnId="u", callId="c", tool="replace_block", arguments=dict(old="old", new="new")))
         send(method="thread/tokenUsage/updated", params=dict(
             threadId="t", turnId="u", tokenUsage=dict(total=dict(inputTokens=8,outputTokens=2,totalTokens=10))))
         send(method="turn/completed", params=dict(threadId="t", turn=dict(id="u", status="completed")))
@@ -100,3 +104,17 @@ class CLITests(unittest.TestCase):
         self.assertEqual(self.session("ok"), 2)
         self.assertFalse(json.loads(Path("bundle.json").read_text())["ready"])
         self.assertIn("turn/interrupt", Path("requests.txt").read_text())
+
+    def test_isolated_repair_runs_only_after_budget_check(self):
+        self.target.write_text("def add(a,b): return a - b\n")
+        self.args = ["budget.py", "--repair-file", "policy.py", "--stage", "bundle.json",
+                     "--test-file", "check.py", "--apply-tested", "--max-tokens", "10", "Fix add"]
+        with patch("focused.sys.platform", "darwin"), patch.object(Path, "is_file", return_value=True), \
+                patch("focused.run_test", return_value=(0, "OK")) as run:
+            self.assertEqual(self.session("repair"), 2)
+            run.assert_not_called()
+            self.assertIn("a - b", self.target.read_text())
+            self.args[-2] = "11"
+            self.assertEqual(self.session("repair"), 0)
+            run.assert_called_once()
+            self.assertIn("a + b", self.target.read_text())

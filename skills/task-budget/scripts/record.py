@@ -138,7 +138,9 @@ def preview(budget, prompts, mode, model, history=None):
     margins = [target - initial for _, initial, _, target in budget.readings()]
     tight = min(margins) <= 1
     print(f"Priorità · {prompts[0]}", file=sys.stderr)
-    if mode == "isolated":
+    if mode == "repair":
+        scope = "Funzioni selezionate, un turno isolato e un test locale su copia."
+    elif mode == "isolated":
         scope = "Analisi del testo fornito. Per verificare sul progetto servono file e strumenti."
     elif mode == "focused-read":
         scope = "Analisi dei soli file autorizzati, senza modifiche."

@@ -16,6 +16,7 @@ from guard import Guard
 import staging
 import recovery
 from focused import Focused
+from repair import Repair
 from record import Record, preview
 from summary import display, save_report
 
@@ -27,6 +28,7 @@ def report(*args):
 class Client:
     def __init__(self, focused=None):
         self.focused = focused
+        self.repair = None
         self.process = subprocess.Popen(
             ["codex", "app-server", "--listen", "stdio://"],
             stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
@@ -241,10 +243,13 @@ def monitor_turn(client, thread, prompt, record, worker, guard):
                     worker.dispatch(pending_read)
                 pending_read = None
                 read_deadline = float("inf")
-        if active and method == "item/agentMessage/delta":
+        if active and method == "item/agentMessage/delta" and not getattr(client, "repair", None):
             print(data["delta"], end="", flush=True)
         if active and method in ("item/started", "item/completed"):
             item = data["item"]
+            if (getattr(client, "repair", None) and method == "item/completed"
+                    and item["type"] == "agentMessage" and item.get("phase") in (None, "final_answer")):
+                client.repair.answers.append(item["text"])
             if method == "item/started" and item["type"] in ("commandExecution", "fileChange",
                     "mcpToolCall", "webSearch", "collabAgentToolCall", "dynamicToolCall"):
                 if getattr(client, "isolated", False) is True and item["type"] != "dynamicToolCall":
@@ -484,6 +489,9 @@ def main():
     modes.add_argument("--isolated", action="store_true", help="Usa solo il testo fornito, senza strumenti")
     modes.add_argument("--write", action="store_true", help="Consenti modifiche nel progetto corrente")
     modes.add_argument("--edit-file", type=Path, action="append", help="Una sostituzione per file, ripetibile")
+    modes.add_argument("--repair-file", type=Path, action="append", help="Correzione isolata di funzioni Python")
+    parser.add_argument("--function", action="append", help="Nome esplicito, ripetibile")
+    parser.add_argument("--apply-tested", action="store_true", help="Applica la proposta solo dopo il test locale")
     parser.add_argument("--adaptive", choices=["text", "files", "workspace"],
                         help="Selezione deterministica in base allo scope dichiarato")
     parser.add_argument("--preflight", action="store_true", help="Controllo locale, senza Codex o quota")
@@ -542,7 +550,16 @@ def main():
             staging.apply(args.apply or args.rollback, rollback=bool(args.rollback))
             report("Rollback completato" if args.rollback else "Proposta applicata")
         return 0
-    if args.stage and (not args.edit_file or args.plan):
+    if args.repair_file:
+        if not args.test_file or not args.stage or not args.max_tokens:
+            parser.error("--repair-file richiede --test-file, --stage e --max-tokens")
+        if args.follow_up or args.adaptive or args.resume or args.max_test_runs or args.read_reserve:
+            parser.error("La correzione isolata usa un solo turno e un solo test locale")
+        if args.apply_tested and (args.plan or args.preflight):
+            parser.error("Applicazione disponibile solo durante la correzione")
+    elif args.function or args.apply_tested:
+        parser.error("--function e --apply-tested richiedono --repair-file")
+    if args.stage and not args.repair_file and (not args.edit_file or args.plan):
         parser.error("--stage richiede un turno con --edit-file")
     if args.read_reserve and (not args.max_tokens or not (args.edit_file or args.reference)):
         parser.error("--read-reserve richiede --max-tokens e file autorizzati")
@@ -554,11 +571,11 @@ def main():
         parser.error("--follow-up richiede un prompt iniziale")
     if args.check and args.plan:
         parser.error("--plan richiede un prompt")
-    if (args.test_file or (args.reference and args.adaptive != "files")) and not args.edit_file:
+    if (args.test_file or (args.reference and args.adaptive != "files")) and not (args.edit_file or args.repair_file):
         parser.error("--reference e --test-file richiedono --edit-file")
     if (args.edit_file or args.reference) and args.follow_up:
         parser.error("--edit-file gestisce un solo turno")
-    if args.preflight and (args.check or args.plan or args.report or args.stage):
+    if args.preflight and (args.check or args.plan or args.report or (args.stage and not args.repair_file)):
         parser.error("--preflight è un controllo locale autonomo")
     if (args.check or args.plan or args.preflight) and (args.metrics or args.checkpoint):
         parser.error("Le tracce richiedono una sessione attiva")
@@ -570,11 +587,21 @@ def main():
     fraction = percent(args.percent)
     if not fraction:
         parser.error("La percentuale deve essere positiva")
-    focused, mode, preflight_ns = preflight(args)
+    repair = None
+    if args.repair_file:
+        started = time.perf_counter_ns()
+        repair = Repair(args.repair_file, args.reference, args.test_file, args.stage, args.prompt, args.function)
+        focused, mode = None, "repair"
+        args.isolated = True
+        preflight_ns = time.perf_counter_ns() - started
+        report("Preflight · repair ·", ", ".join(repair.selected), "·", len(repair.prompt), "caratteri")
+    else:
+        focused, mode, preflight_ns = preflight(args)
     if args.preflight:
         report("Quota e disponibilità del server da verificare con --plan")
         return 0
     client = Client(focused)
+    client.repair = repair
     try:
         client.call("initialize", {
             "clientInfo": {"name": "task_budget", "version": "0.2.0-dev", "title": "Task budget"},
@@ -620,7 +647,9 @@ def main():
         preview(budget, prompts, mode, session["model"], args.history)
         limits = guard.config()
         limits["staged"] = bool(args.stage)
-        limits["max_test_runs"] = focused.max_tests if focused and focused.test_file else None
+        limits["max_test_runs"] = 1 if repair else focused.max_tests if focused and focused.test_file else None
+        if repair:
+            limits["apply_tested"] = args.apply_tested
         report("Modalità", mode, "·", session["model"], "·", json.dumps(limits))
         if args.plan:
             if args.report:
@@ -631,10 +660,19 @@ def main():
         record = (Record(budget, prompts, args.checkpoint, args.metrics, session["model"], mode)
                   if args.checkpoint or args.metrics else None)
         if record:
-            record.focused = focused
+            record.focused = focused or repair
             record.data.update(schema=2, limits=limits, adaptive=bool(args.adaptive), preflight_ns=preflight_ns)
         try:
-            result, status, usage = run_session(client, thread, budget, prompts, record, guard)
+            result, status, usage = run_session(client, thread, budget, [repair.prompt] if repair else prompts, record, guard)
+            if repair and result == 0:
+                code, output = repair.verify_proposal(args.apply_tested, record)
+                report("Test locale · uscita", code, output)
+                result = 0 if code == 0 else 2
+                if result == 0:
+                    report("Correzione applicata" if args.apply_tested else "Proposta verificata · usa --diff")
+                if record:
+                    record.item({"type": "commandExecution", "id": "local-test", "status": "completed",
+                                 "command": str(repair.test_file), "exitCode": code})
         except (RuntimeError, ValueError, KeyError, TypeError, queue.Empty, OSError, KeyboardInterrupt):
             if record:
                 record.event("unconfirmed", cause=guard.reason)
@@ -643,7 +681,7 @@ def main():
         if focused and focused.targets and not focused.changed:
             report("Nessuna modifica proposta")
             result = 2
-        if args.test_file and focused.test_result != 0:
+        if focused and args.test_file and focused.test_result != 0:
             report("Test finale non eseguito" if not focused.test_runs else "Test finale mancante o fallito")
             result = 2
         if focused:
@@ -665,7 +703,7 @@ def main():
 if __name__ == "__main__":
     try:
         sys.exit(main())
-    except (OSError, KeyError, TypeError, queue.Empty, UnicodeError, json.JSONDecodeError, subprocess.SubprocessError):
+    except (OSError, KeyError, TypeError, queue.Empty, UnicodeError, json.JSONDecodeError, subprocess.SubprocessError, SyntaxError):
         sys.exit("Controllo del budget non disponibile · verifica file e protocollo")
     except (ValueError, RuntimeError) as error:
         sys.exit(f"Controllo del budget non disponibile · {error}")

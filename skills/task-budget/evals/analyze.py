@@ -49,7 +49,7 @@ def evaluate(trace):
         "token_excess": max(0, usage["tokens"] - limit) if limit and usage else None,
         "elapsed_ms": end.get("ms"), "events": len(tokens),
         "tool_calls": sum(e["kind"] == "tool" for e in events) if trace.get("schema", 1) >= 2 else None,
-        "test_runs": sum(e["kind"] == "test_start" for e in events) if trace.get("schema", 1) >= 2 and trace.get("mode") == "focused-test" else None,
+        "test_runs": sum(e["kind"] == "test_start" for e in events) if trace.get("schema", 1) >= 2 and trace.get("mode") in ("focused-test", "repair") else None,
         "interrupt_requested": bool(requested), "interrupt_confirmed": bool(requested) and end.get("status") == "interrupted",
         "interrupt_ms": end["ms"] - requested[-1]["ms"] if requested and end and end.get("status") == "interrupted" else None, "excess_pp": {key: str(max(0, value)) for key, value in excess.items()},
         "complete": complete, "verified": verified, "success": success,
