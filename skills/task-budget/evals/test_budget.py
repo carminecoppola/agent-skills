@@ -81,6 +81,7 @@ class FocusedTests(unittest.TestCase):
             self.tools.run("replace_block", {"old": "old", "new": "new"})
         self.assertEqual(self.target.read_text(), "aaa")
 
+    @unittest.skipIf(os.name == "nt", "Symlink creation can require elevated Windows privileges")
     def test_reject_symlink_and_parent_path(self):
         link = Path("link.py")
         link.symlink_to(self.target)

@@ -27,17 +27,14 @@ class Client:
         self.focused = focused
         self.process = subprocess.Popen(
             ["codex", "app-server", "--listen", "stdio://"],
-            stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+            stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
             text=True, encoding="utf-8",
         )
         self.messages = queue.Queue()
         self.sequence = 0
-        threading.Thread(target=self.read_diagnostics, daemon=True).start()
-        threading.Thread(target=self.receive, daemon=True).start()
-
-    def read_diagnostics(self):
-        for line in self.process.stderr:
-            pass
+        self.isolated = False
+        self.receiver = threading.Thread(target=self.receive, daemon=True)
+        self.receiver.start()
 
     def receive(self):
         try:
@@ -90,12 +87,17 @@ class Client:
                 return message["result"]
 
     def close(self):
-        self.process.stdin.close()
         try:
-            self.process.wait(timeout=3)
-        except subprocess.TimeoutExpired:
-            self.process.kill()
-            self.process.wait()
+            self.process.stdin.close()
+        finally:
+            try:
+                self.process.wait(timeout=3)
+            except subprocess.TimeoutExpired:
+                self.process.kill()
+                self.process.wait()
+            self.receiver.join(1)
+            if not self.receiver.is_alive():
+                self.process.stdout.close()
 
 
 def start_thread(client, settings):
@@ -107,6 +109,7 @@ def start_thread(client, settings):
         if (session.get("isolatedDynamicTools") is not True or thread.get("environments") != []
                 or session.get("instructionSources") != [] or thread.get("path") is not None):
             raise ValueError("Codex did not confirm tool isolation")
+    client.isolated = bool(settings.get("isolatedDynamicTools"))
     return session
 
 
@@ -114,7 +117,10 @@ def read_quota(client, thread):
     response = client.call("account/rateLimits/read", {"threadId": thread})
     if response.get("ordinaryUsageAllowed") is False:
         raise ValueError("Included usage blocked")
-    snapshot = (response.get("rateLimitsByLimitId") or {}).get("codex", response["rateLimits"])
+    buckets = response.get("rateLimitsByLimitId") or {}
+    snapshot = buckets.get("codex") if buckets else response["rateLimits"]
+    if not snapshot:
+        raise ValueError("Codex quota unavailable")
     if snapshot.get("limitId") != "codex":
         raise ValueError("Codex quota unavailable")
     if snapshot.get("spendControlReached") is True or snapshot.get("rateLimitReachedType"):
@@ -172,6 +178,7 @@ def monitor_turn(client, thread, prompt, record, worker, guard):
     })
     turn = None
     stop = None
+    observed_items = set()
     deadline = time.monotonic() + guard.stale_seconds
     while True:
         now = time.monotonic()
@@ -229,7 +236,10 @@ def monitor_turn(client, thread, prompt, record, worker, guard):
             item = data["item"]
             if method == "item/started" and item["type"] in ("commandExecution", "fileChange",
                     "mcpToolCall", "webSearch", "collabAgentToolCall", "dynamicToolCall"):
-                if not client.focused:
+                if getattr(client, "isolated", False) is True and item["type"] != "dynamicToolCall":
+                    guard.stop("isolation")
+                if not client.focused and item["id"] not in observed_items:
+                    observed_items.add(item["id"])
                     guard.admit()
                     if record:
                         record.event("tool", tool="workspace")
@@ -257,7 +267,10 @@ class TestWorker:
     def dispatch(self, message):
         data = message["params"]
         call = data.get("callId")
-        if not isinstance(call, str) or call in self.seen or not self.client.focused:
+        if not self.client.focused or data.get("tool") not in {"read_files", "replace_block", "run_tests"}:
+            self.client.reply(message["id"], error={"code": -32601, "message": "Unsupported tool"})
+            return
+        if not isinstance(call, str) or call in self.seen:
             self.client.reply(message["id"], error={"code": -32600, "message": "Unsupported call"})
             return
         self.seen.add(call)
@@ -583,7 +596,7 @@ def main():
 if __name__ == "__main__":
     try:
         sys.exit(main())
-    except (OSError, KeyError, TypeError, queue.Empty):
+    except (OSError, KeyError, TypeError, queue.Empty, UnicodeError, json.JSONDecodeError):
         sys.exit("Controllo del budget non disponibile · verifica file e protocollo")
     except (ValueError, RuntimeError) as error:
         sys.exit(f"Controllo del budget non disponibile · {error}")

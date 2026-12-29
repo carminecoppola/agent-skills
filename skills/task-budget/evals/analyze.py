@@ -58,6 +58,13 @@ def summarize(traces):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("traces", type=Path, nargs="+")
+    parser.add_argument("traces", type=Path, nargs="*")
+    parser.add_argument("--historical", action="store_true")
     args = parser.parse_args()
+    if args.historical:
+        if args.traces:
+            parser.error("Use --historical alone")
+        args.traces = sorted(Path(__file__).with_name("results").glob("*.json"))
+    if not args.traces:
+        parser.error("Select traces or --historical")
     print(json.dumps(summarize([json.loads(path.read_text()) for path in args.traces]), indent=2))
