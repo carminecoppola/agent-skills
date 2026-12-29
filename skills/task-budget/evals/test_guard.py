@@ -3,7 +3,7 @@ import unittest
 from unittest.mock import Mock, patch
 
 from test_budget import Budget, snapshot
-from budget import run_turn, observe_quota
+from budget import run_turn, run_session, observe_quota
 from guard import Guard
 
 
@@ -57,7 +57,9 @@ class GuardTests(unittest.TestCase):
 
     def test_missing_tokens_and_tool_limit(self):
         guard = Guard(self.budget, max_tokens=10)
-        run_turn(events(), "t", self.budget, "review", guard=guard)
+        client = events()
+        client.call.return_value = {"rateLimits": snapshot(20, 40)}
+        run_session(client, "t", self.budget, ["review"], guard=guard)
         self.assertEqual(guard.reason, "telemetry")
         guard = Guard(self.budget, max_tool_calls=1)
         self.assertIsNone(guard.admit())
@@ -96,3 +98,19 @@ class GuardTests(unittest.TestCase):
             guard.start()
             guard.start()
             self.assertEqual(guard.check(), "time")
+
+    def test_late_events_block_follow_up(self):
+        guard = Guard(self.budget, max_tokens=10)
+        client = events()
+
+        def read(method, params, on_event):
+            on_event({"method": "thread/tokenUsage/updated", "params": {
+                "threadId": "t", "turnId": "a", "tokenUsage": {
+                    "total": {"totalTokens": 11, "inputTokens": 9, "outputTokens": 2}}}})
+            return {"rateLimits": snapshot(20, 40)}
+
+        client.call.side_effect = read
+        code, status, usage = run_session(client, "t", self.budget, ["first", "next"], guard=guard)
+        self.assertEqual((code, status, usage["totalTokens"]), (2, "completed", 11))
+        self.assertEqual(guard.reason, "tokens")
+        self.assertEqual(client.send.call_count, 1)

@@ -22,7 +22,8 @@ def evaluate(trace):
         Decimal(event["used"][key]) >= target for key, target in targets.items())), None)
     if first is None:
         timing = "unreached"
-    elif first["kind"] == "read":
+    elif first["kind"] == "read" or any(event["kind"] == "end" and event.get("turn") == first.get("turn")
+                                         for event in events[:events.index(first)]):
         timing = "after_turn"
     else:
         timing = "during_turn"

@@ -18,6 +18,7 @@ class Guard:
         self.calls = 0
         self.reason = None
         self.last_usage = None
+        self.last_turn = None
         self.observations = 0
         self.reserves = {}
         for minutes, reserve in ((300, reserve_5h), (10080, reserve_week)):

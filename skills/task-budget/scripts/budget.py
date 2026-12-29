@@ -76,7 +76,7 @@ class Client:
         self.process.stdin.write(json.dumps({"id": request, **payload}) + "\n")
         self.process.stdin.flush()
 
-    def call(self, method, params):
+    def call(self, method, params, on_event=None):
         request = self.send(method, params)
         deadline = time.monotonic() + 15
         while True:
@@ -85,6 +85,8 @@ class Client:
                 self.reply(message["id"], error={"code": -32600, "message": "Inactive turn"})
             if "method" not in message and message.get("id") == request and "result" in message:
                 return message["result"]
+            if on_event:
+                on_event(message)
 
     def close(self):
         try:
@@ -113,8 +115,8 @@ def start_thread(client, settings):
     return session
 
 
-def read_quota(client, thread):
-    response = client.call("account/rateLimits/read", {"threadId": thread})
+def read_quota(client, thread, on_event=None):
+    response = client.call("account/rateLimits/read", {"threadId": thread}, on_event=on_event)
     if response.get("ordinaryUsageAllowed") is False:
         raise ValueError("Included usage blocked")
     buckets = response.get("rateLimitsByLimitId") or {}
@@ -172,7 +174,6 @@ def observe_tokens(data, guard, record):
 
 
 def monitor_turn(client, thread, prompt, record, worker, guard):
-    observations = guard.observations
     request = client.send("turn/start", {
         "threadId": thread, "effort": guard.effort, "input": [{"type": "text", "text": prompt}],
     })
@@ -218,8 +219,7 @@ def monitor_turn(client, thread, prompt, record, worker, guard):
                     raise RuntimeError("Unknown terminal status")
                 if status == "completed" and stop:
                     status = "completed_after_request"
-                if guard.max_tokens and observations == guard.observations:
-                    guard.stop("telemetry")
+                guard.last_turn = turn
                 if record:
                     record.event("end", status=status, cause=guard.check())
                 return status, guard.last_usage
@@ -267,7 +267,7 @@ class TestWorker:
     def dispatch(self, message):
         data = message["params"]
         call = data.get("callId")
-        if not self.client.focused or data.get("tool") not in {"read_files", "replace_block", "run_tests"}:
+        if not self.client.focused or data.get("tool") not in ("read_files", "replace_block", "run_tests"):
             self.client.reply(message["id"], error={"code": -32601, "message": "Unsupported tool"})
             return
         if not isinstance(call, str) or call in self.seen:
@@ -337,12 +337,22 @@ def handle_tool(client, message, record):
             raise ValueError("No tools available")
         text = client.focused.run(data["tool"], data["arguments"])
         success = True
-    except (ValueError, OSError, TypeError, KeyError) as error:
+    except (ValueError, OSError, TypeError, KeyError):
         text, success = "Invalid or unavailable operation", False
     if record and success and data.get("tool") == "replace_block":
         record.item({"type": "fileChange", "id": data["callId"], "status": "staged" if client.focused.stage else "completed",
                      "changes": [{"path": data["arguments"].get("file", str(client.focused.targets[0]))}]})
     reply_tool(client, message, success, text)
+
+
+def after_turn(message, thread, guard, record):
+    method = message.get("method")
+    data = message.get("params", {})
+    if method == "account/rateLimits/updated":
+        observe_quota(data, guard, record)
+    if (method == "thread/tokenUsage/updated" and data.get("threadId") == thread
+            and data.get("turnId") == guard.last_turn):
+        observe_tokens(data, guard, record)
 
 
 def run_session(client, thread, budget, prompts, record=None, guard=None):
@@ -355,9 +365,14 @@ def run_session(client, thread, budget, prompts, record=None, guard=None):
             record.turn = index
             record.event("start")
             record.note("In corso")
+        observations = guard.observations
         status, usage = run_turn(client, thread, budget, prompt, record, guard)
         try:
-            reached = budget.update(read_quota(client, thread), time.time())
+            final = read_quota(client, thread, lambda msg: after_turn(msg, thread, guard, record))
+            reached = budget.update(final, time.time())
+            usage = guard.last_usage
+            if guard.max_tokens and observations == guard.observations:
+                guard.stop("telemetry")
         except (RuntimeError, ValueError, KeyError, queue.Empty, OSError):
             display(budget, status, usage, verified=False)
             raise
