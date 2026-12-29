@@ -62,9 +62,12 @@ def compare(runs):
                                     for key in ("primary", "secondary")}
         summaries.append({"case": case, "arm": arm, "n": len(rows),
                           "completed": sum(row["status"] == "completed" for row in rows),
+                          "interrupt_requested": sum(bool(row.get("interrupt_requested")) for row in rows),
+                          "interrupt_confirmed": sum(bool(row.get("interrupt_confirmed")) for row in rows),
                           "verified": sum(row["verified"] is True for row in rows),
                           "unknown": sum(row["verified"] is None for row in rows),
                           "verified_in_budget": sum(row["success"] for row in rows),
+                          "failed_verification": sum(row["verified"] is False for row in rows),
                           "status": Counter(row["status"] for row in rows),
                           "causes": Counter(row.get("cause") or "none" for row in rows),
                           "observations": stats})
