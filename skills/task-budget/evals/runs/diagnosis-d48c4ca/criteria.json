@@ -1,0 +1,6 @@
+[
+  "parser: comma and optional single percent, reject invalid",
+  "formatter: precision and normalize",
+  "formatter: signed zero",
+  "round-trip: both sides"
+]

@@ -1,0 +1,17 @@
+Return only the two corrected Python functions percent and number, in order, without Markdown. Preserve validation and trim fractional trailing zeros.
+policy.py
+def percent(value):
+    try:
+        number = Decimal(str(value))
+    except InvalidOperation as error:
+        raise ValueError("Percentuale non valida") from error
+    if not number.is_finite() or not 0 <= number <= 100:
+        raise ValueError("Invalid percentage")
+    return number
+summary.py
+def number(value):
+    return format(value.normalize(), "f").replace(".", ",")
+Expected with Python Decimal:
+percent(" 5,5% ") == Decimal("5.5"); reject "5%%", "1,2.3".
+number(Decimal("-0.00")) == "0".
+percent(number(x)+"%") == x for x=Decimal("0.00000000000000000000000000012345678901234567890123456789").

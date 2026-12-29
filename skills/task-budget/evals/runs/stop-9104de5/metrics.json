@@ -1,0 +1,131 @@
+{
+  "schema": 2,
+  "model": "gpt-6.2-sol",
+  "mode": "focused-test",
+  "budget": "5",
+  "planned": 1,
+  "events": [
+    {
+      "ms": 0,
+      "turn": 0,
+      "kind": "baseline",
+      "used": {
+        "primary": "82",
+        "secondary": "18"
+      }
+    },
+    {
+      "ms": 2,
+      "turn": 1,
+      "kind": "start"
+    },
+    {
+      "ms": 1761,
+      "turn": 1,
+      "kind": "tool",
+      "tool": "read_files"
+    },
+    {
+      "ms": 1860,
+      "turn": 1,
+      "kind": "tokens",
+      "tokens": 281,
+      "input": 267,
+      "output": 14,
+      "cached": 0,
+      "cache_write": 0,
+      "reasoning": 0,
+      "context_window": 475000
+    },
+    {
+      "ms": 1863,
+      "turn": 1,
+      "kind": "quota",
+      "windows": [
+        "primary",
+        "secondary"
+      ],
+      "used": {
+        "primary": "82",
+        "secondary": "18"
+      }
+    },
+    {
+      "ms": 3604,
+      "turn": 1,
+      "kind": "tool",
+      "tool": "replace_block"
+    },
+    {
+      "ms": 3617,
+      "turn": 1,
+      "kind": "tokens",
+      "tokens": 2255,
+      "input": 2180,
+      "output": 75,
+      "cached": 0,
+      "cache_write": 0,
+      "reasoning": 0,
+      "context_window": 475000
+    },
+    {
+      "ms": 3619,
+      "turn": 1,
+      "kind": "interrupt",
+      "cause": "tokens"
+    },
+    {
+      "ms": 3619,
+      "turn": 1,
+      "kind": "quota",
+      "windows": [
+        "primary",
+        "secondary"
+      ],
+      "used": {
+        "primary": "82",
+        "secondary": "18"
+      }
+    },
+    {
+      "ms": 3620,
+      "turn": 1,
+      "kind": "end",
+      "status": "interrupted",
+      "cause": "tokens"
+    },
+    {
+      "ms": 4111,
+      "turn": 1,
+      "kind": "read",
+      "used": {
+        "primary": "82",
+        "secondary": "18"
+      }
+    },
+    {
+      "ms": 4115,
+      "turn": 1,
+      "kind": "finish",
+      "status": "interrupted",
+      "tokens": 2255,
+      "cause": "tokens",
+      "exit_code": 2
+    }
+  ],
+  "limits": {
+    "max_tokens": 1000,
+    "max_seconds": 120,
+    "max_tool_calls": null,
+    "stale_seconds": 30,
+    "effort": "low",
+    "targets": {
+      "primary": "82.9",
+      "secondary": "22.1"
+    },
+    "staged": false,
+    "max_test_runs": 2
+  },
+  "adaptive": false,
+  "preflight_ns": 176541
+}

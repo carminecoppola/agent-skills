@@ -1,5 +1,7 @@
 # When does Codex report quota consumption?
 
+These are historical schema 1 observations. The live reproduction commands below describe the original controller at ab29982. Use that revision for the historical workflow. For new runs use the [schema 2 protocol](PROTOCOL.md).
+
 **Question.** Can a client observe a threshold crossing while a turn is still active, early enough to request interruption? A quota notification and a change in the reported percentage are separate observations.
 
 ## Pilot 01 · 28 December 2026

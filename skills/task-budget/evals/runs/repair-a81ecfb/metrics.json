@@ -1,0 +1,89 @@
+{
+  "schema": 2,
+  "model": "gpt-6.2-sol",
+  "mode": "isolated",
+  "budget": "5",
+  "planned": 1,
+  "events": [
+    {
+      "ms": 0,
+      "turn": 0,
+      "kind": "baseline",
+      "used": {
+        "primary": "90",
+        "secondary": "19"
+      }
+    },
+    {
+      "ms": 2,
+      "turn": 1,
+      "kind": "start"
+    },
+    {
+      "ms": 5374,
+      "turn": 1,
+      "kind": "tokens",
+      "tokens": 421,
+      "input": 244,
+      "output": 177,
+      "cached": 0,
+      "cache_write": 0,
+      "reasoning": 22,
+      "context_window": 475000
+    },
+    {
+      "ms": 5377,
+      "turn": 1,
+      "kind": "quota",
+      "windows": [
+        "primary",
+        "secondary"
+      ],
+      "used": {
+        "primary": "90",
+        "secondary": "19"
+      }
+    },
+    {
+      "ms": 5378,
+      "turn": 1,
+      "kind": "end",
+      "status": "completed",
+      "cause": null
+    },
+    {
+      "ms": 5905,
+      "turn": 1,
+      "kind": "read",
+      "used": {
+        "primary": "90",
+        "secondary": "19"
+      }
+    },
+    {
+      "ms": 5908,
+      "turn": 1,
+      "kind": "finish",
+      "status": "completed",
+      "tokens": 421,
+      "cause": null,
+      "exit_code": 0
+    }
+  ],
+  "limits": {
+    "max_tokens": 1000,
+    "read_reserve": null,
+    "max_seconds": 30,
+    "max_tool_calls": null,
+    "stale_seconds": 30,
+    "effort": "low",
+    "targets": {
+      "primary": "90.5",
+      "secondary": "23.05"
+    },
+    "staged": false,
+    "max_test_runs": null
+  },
+  "adaptive": false,
+  "preflight_ns": 750
+}

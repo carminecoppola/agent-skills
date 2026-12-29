@@ -1,0 +1,3 @@
+- `percent` passes the comma and `%` to Decimal, so valid input fails. Trim whitespace, remove at most one trailing `%`, reject mixed separators, and convert commas to dots. A second `%` remains invalid.
+- `normalize()` preserves negative zero’s sign. Return `"0"` for any zero.
+- `normalize()` also rounds to the active Decimal precision, losing digits in the round trip. Format the original value directly, then trim trailing fractional zeros and any dangling decimal point.

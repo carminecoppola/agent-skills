@@ -2,6 +2,7 @@ import json
 import os
 import sys
 import unittest
+from decimal import Decimal, localcontext
 from tempfile import TemporaryDirectory
 from pathlib import Path
 from unittest.mock import Mock, patch
@@ -9,8 +10,8 @@ from unittest.mock import Mock, patch
 HERE = Path(__file__).parent
 sys.path.insert(0, str(HERE.parent / "scripts"))
 from budget import run_session, run_turn
-from policy import Budget, percent
-from summary import save_report
+from policy import Budget, percent, threshold
+from summary import remaining, save_report
 from record import Record
 from analyze import summarize
 from focused import Focused
@@ -81,6 +82,7 @@ class FocusedTests(unittest.TestCase):
             self.tools.run("replace_block", {"old": "old", "new": "new"})
         self.assertEqual(self.target.read_text(), "aaa")
 
+    @unittest.skipIf(os.name == "nt", "Symlink creation can require elevated Windows privileges")
     def test_reject_symlink_and_parent_path(self):
         link = Path("link.py")
         link.symlink_to(self.target)
@@ -90,6 +92,24 @@ class FocusedTests(unittest.TestCase):
 
 
 class BudgetTests(unittest.TestCase):
+    def test_tiny_fraction_does_not_stop_at_baseline(self):
+        with localcontext() as ctx:
+            ctx.prec = 8
+            budget = Budget(snapshot(20, 40), "1e-30")
+            self.assertEqual(budget.targets["primary"], Decimal("20." + "0" * 30 + "8"))
+            self.assertFalse(budget.update(snapshot(20, 40), 1))
+            self.assertTrue(budget.update(snapshot(21, 40), 1))
+            self.assertEqual(ctx.prec, 8)
+
+    def test_precision_bound_and_exact_margin(self):
+        with self.assertRaises(ValueError):
+            percent("1e-1000000000")
+        self.assertEqual(percent("0e-1000000000"), 0)
+        self.assertEqual(percent("1.000e-100"), Decimal("1e-100"))
+        start = Decimal("99." + "9" * 100)
+        target = threshold(start, "1e-100")
+        self.assertEqual(remaining(start, target), "Restano 0," + "0" * 201 + "1 punti")
+
     def test_invalid_second_window_does_not_change_first(self):
         budget = Budget(snapshot(20, 40), 5)
         with self.assertRaises(ValueError):
@@ -121,10 +141,13 @@ class BudgetTests(unittest.TestCase):
                 {"kind": "finish", "turn": 1, "status": "completed"},
             ]}
         result = summarize([trace("quota", "25", True), trace("read", "24", True),
-                            trace("read", "23", None), trace("read", "22", False)])
+                            trace("read", "23", None), trace("read", "22", False),
+                            trace("read", "21", True)])
         self.assertEqual(result["first_seen_after_turn"], 1)
         self.assertEqual(result["first_seen_during_turn"], 1)
         self.assertEqual(result["overshoots"], 1)
+        self.assertFalse(result["per_run"][1]["success"])
+        self.assertTrue(result["per_run"][-1]["success"])
         self.assertEqual(result["verified_within_budget"], 1)
         self.assertEqual(result["unverified"], 1)
 

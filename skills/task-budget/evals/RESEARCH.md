@@ -1,0 +1,14 @@
+# Public evidence and design decisions · 2026-12-29
+
+All six issues were open when checked through GitHub. They are user reports and requests, with no causal attribution to this controller. See [protocol evidence](BASELINE.md) for native capabilities.
+
+| Problem | Public evidence | Existing option | Gap | Proposed control | Validation |
+|---|---|---|---|---|---|
+| Preserve plan capacity | [51976](https://github.com/openai/codex/issues/51976) requests automatic goal pauses by window | Native goals support token budgets and pause | A token budget has no demonstrated mapping to remaining plan capacity | Reserve per window, stop the managed turn | Test exact equality and missing windows |
+| Repetitive verification | [70910](https://github.com/openai/codex/issues/70910) reports repeated reads and tests on Windows with concurrent work | Prompt limits and manual stopping | Shared readings cannot isolate one repair | Deduplicate reads and bound test starts | Simulate repeats and check independent correctness |
+| Coordination overhead | [71142](https://github.com/openai/codex/issues/71142) reports 89 coordinator requests in 11m26s, mostly cached input | Usage logs and status checks | Repeated model calls retain context | Local preflight and single thread | Count calls and compare cached and gross totals |
+| Measurement granularity | [49645](https://github.com/openai/codex/issues/49645) requests sub-percent readings | App Server account reads and events | Rounded values can stay flat across calls | Separate task token threshold and stale policy | Replay flat readings and delayed crossings |
+| Interrupted long tasks | [40905](https://github.com/openai/codex/issues/40905) reports two five-hour stops | Goal status and durable threads | Partial work can require manual reconstruction | Record actions, tests and file fingerprints | Simulate interruption, then change a dependency |
+| Recovery after reset | [34188](https://github.com/openai/codex/issues/34188) requests suspension and automatic continuation | Reset timestamps and manual resumption | Ephemeral state cannot be assumed resumable | Explicit local recovery with a new budget | Reject stale checkpoints and prevent automatic replay |
+
+[ccusage](https://github.com/ccusage/ccusage) reports local CLI usage and costs, including Codex daily, weekly and session reports. [CodexBar](https://github.com/steipete/CodexBar) displays provider limits and reset countdowns. Both help users decide when to start. Their documented reporting workflows leave intervention during a managed turn to the client. Native goals are the closest comparison for token budgeting. The hypothesis here is that explicitly restricting context and tools, paired with a local guard and a verified recovery path, improves the fraction of correct tasks completed within a given observed budget. Test that hypothesis against the same frozen inputs, including cases where restricted tools fail.

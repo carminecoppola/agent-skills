@@ -6,31 +6,61 @@ import tempfile
 import time
 from pathlib import Path
 
+from policy import margin
 
-def save(path, text, mode=0o600):
-    with tempfile.NamedTemporaryFile(dir=path.parent, mode="w", encoding="utf-8", delete=False) as file:
-        file.write(text)
+
+def save(path, text, mode=0o600, before_replace=None):
+    file = tempfile.NamedTemporaryFile(dir=path.parent, mode="w", encoding="utf-8", newline="", delete=False)
+    try:
+        with file:
+            file.write(text)
         os.chmod(file.name, mode)
-    os.replace(file.name, path)
+        if before_replace:
+            before_replace()
+        os.replace(file.name, path)
+    finally:
+        Path(file.name).unlink(missing_ok=True)
+
+
+class PrivateFile:
+    """Track a controller-owned artifact across atomic replacements."""
+    def __init__(self, path, *, existing=False):
+        self.path = path
+        if not existing:
+            path.touch(mode=0o600, exist_ok=False)
+        self.identity = self.stat()
+
+    def stat(self):
+        info = self.path.lstat()
+        if self.path.is_symlink() or not self.path.is_file() or info.st_nlink != 1:
+            raise ValueError("Invalid private artifact")
+        return (info.st_dev, info.st_ino, info.st_mtime_ns, info.st_ctime_ns, info.st_size)
+
+    def verify(self):
+        if self.stat() != self.identity:
+            raise ValueError("Private artifact changed externally")
+
+    def write(self, text):
+        save(self.path, text, before_replace=self.verify)
+        self.identity = self.stat()
 
 
 class Record:
     def __init__(self, budget, prompts, checkpoint, metrics, model, mode):
         self.budget = budget
         self.prompts = prompts
-        self.checkpoint = checkpoint
-        self.metrics = metrics
+        self.checkpoint = PrivateFile(checkpoint) if checkpoint else None
+        self.metrics = PrivateFile(metrics) if metrics else None
         self.start = time.monotonic()
         self.turn = 0
         self.actions = {}
+        self.focused = None
+        self.exit_code = None
         self.last = ""
         self.data = {
             "schema": 1, "model": model, "mode": mode, "budget": str(budget.fraction),
             "planned": len(prompts), "events": [],
         }
-        for path in (checkpoint, metrics):
-            if path:
-                path.touch(mode=0o600, exist_ok=False)
         self.event("baseline")
 
     def event(self, kind, **details):
@@ -40,7 +70,7 @@ class Record:
             event["used"] = {key: str(value) for key, value in self.budget.current.items()}
         self.data["events"].append(event)
         if self.metrics:
-            save(self.metrics, json.dumps(self.data, indent=2) + "\n")
+            self.metrics.write(json.dumps(self.data, indent=2) + "\n")
 
     def item(self, item):
         if not self.checkpoint:
@@ -65,8 +95,33 @@ class Record:
         actions = "\n".join(self.actions.values()) or "Nessuna modifica o comando segnalato."
         pending = self.prompts[self.turn:] if status in ("completed", "completed_after_request") else self.prompts[self.turn - 1:]
         next_step = pending[0] if pending else "Verifica il risultato e i test prima di proseguire."
+        if self.data["mode"] == "repair" and self.exit_code is not None:
+            proposal = next((e for e in reversed(self.data["events"]) if e["kind"] == "proposal"), None)
+            if self.exit_code:
+                next_step = "Verifica il limite e il test locale. Controlla la proposta, se presente, prima di riprovare."
+            elif proposal and proposal["applied"]:
+                next_step = "Correzione applicata. Controlla il diff e le eventuali verifiche di progetto mancanti."
+            else:
+                next_step = "Controlla la proposta con --diff. Applica con --apply solo dopo la revisione."
         quota = "\n".join(f"{label} · {current}% usato, soglia {target}%"
                           for label, _, current, target in self.budget.readings())
+        if self.checkpoint.path.suffix == ".json":
+            from recovery import digest
+            tools = self.focused
+            files = {name: digest(value) for name, value in tools.originals.items()} if tools else {}
+            verification = ("Test non richiesto" if not tools or not tools.test_file else
+                            "Test finale mancante" if tools.test_result is None else
+                            f"Test finale · uscita {tools.test_result}")
+            state = {
+                "version": 1, "workspace": str(Path.cwd()), "mode": self.data["mode"],
+                "status": status, "exit_code": self.exit_code, "goal": self.prompts[0],
+                "actions": list(self.actions.values()), "last_message": self.last,
+                "verification": verification, "next_step": next_step, "files": files,
+                "staged": bool(tools and tools.stage), "limits": self.data.get("limits"),
+                "events": self.data["events"],
+            }
+            self.checkpoint.write(json.dumps(state, indent=2, ensure_ascii=False) + "\n")
+            return
         text = f"""# Task Budget · Punto di ripresa
 
 Stato · {status} | Turno {self.turn}/{len(self.prompts)}
@@ -85,16 +140,20 @@ Stato · {status} | Turno {self.turn}/{len(self.prompts)}
 Controlla le modifiche locali e l'esito dei comandi. Usa questo promemoria in una nuova sessione.
 {next_step}
 """
-        save(self.checkpoint, text)
+        self.checkpoint.write(text)
 
 
 def preview(budget, prompts, mode, model, history=None):
     """Conservative scope guidance. Never convert tokens into plan percentages."""
-    margins = [target - initial for _, initial, _, target in budget.readings()]
+    margins = [margin(target, initial) for _, initial, _, target in budget.readings()]
     tight = min(margins) <= 1
     print(f"Priorità · {prompts[0]}", file=sys.stderr)
-    if mode == "isolated":
+    if mode == "repair":
+        scope = "Funzioni selezionate, un turno isolato e un test locale su copia."
+    elif mode == "isolated":
         scope = "Analisi del testo fornito. Per verificare sul progetto servono file e strumenti."
+    elif mode == "focused-read":
+        scope = "Analisi dei soli file autorizzati, senza modifiche."
     elif mode == "focused-test":
         scope = "Una modifica per file autorizzato, con test Python in sandbox."
     elif mode == "focused":

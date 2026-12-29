@@ -1,7 +1,10 @@
-from decimal import Decimal, InvalidOperation
+from decimal import Context, Decimal, InvalidOperation
 
 
 WINDOWS = ("primary", "secondary")
+MAX_PLACES = 100
+# Two percentages can contribute 100 decimal places each, plus two for /100.
+PRECISION = 2 * MAX_PLACES + 5
 
 
 def percent(value):
@@ -12,12 +15,32 @@ def percent(value):
         raise ValueError("Percentuale non valida") from error
     if not number.is_finite() or not 0 <= number <= 100:
         raise ValueError("Invalid percentage")
+    if not number:
+        return Decimal(0)
+    parts = number.as_tuple()
+    if parts.exponent < -MAX_PLACES:
+        trailing = 0
+        for digit in reversed(parts.digits):
+            if digit:
+                break
+            trailing += 1
+        if parts.exponent + trailing < -MAX_PLACES:
+            raise ValueError("Percentage exceeds 100 decimal places")
+    if parts.exponent > 0 or parts.exponent < -MAX_PLACES:
+        return Decimal(format(Context(prec=PRECISION).normalize(number), "f"))
     return number
 
 
 def threshold(initial, fraction):
     initial = percent(initial)
-    return initial + (100 - initial) * percent(fraction) / 100
+    ctx = Context(prec=PRECISION)
+    remaining = ctx.subtract(100, initial)
+    share = ctx.divide(ctx.multiply(remaining, percent(fraction)), 100)
+    return ctx.add(initial, share)
+
+
+def margin(target, current):
+    return Context(prec=PRECISION).subtract(target, current)
 
 
 class Budget:
