@@ -12,6 +12,7 @@ from pathlib import Path
 from policy import Budget, percent
 from guard import Guard
 import staging
+import recovery
 from focused import Focused
 from record import Record, preview
 from summary import display, save_report
@@ -423,6 +424,8 @@ def main():
     local.add_argument("--diff", type=Path)
     local.add_argument("--apply", type=Path)
     local.add_argument("--rollback", type=Path)
+    local.add_argument("--resume-check", type=Path)
+    parser.add_argument("--resume", type=Path, help="Nuovo thread da checkpoint JSON verificato")
     parser.add_argument("--model")
     parser.add_argument("--effort", choices=["minimal", "low", "medium", "high", "xhigh"], default="low")
     parser.add_argument("--max-tokens", type=positive)
@@ -433,6 +436,22 @@ def main():
     parser.add_argument("--reserve-5h")
     parser.add_argument("--reserve-week")
     args = parser.parse_args()
+    if args.resume_check:
+        if len(sys.argv) != 3 or args.prompt or args.check:
+            parser.error("Usa solo --resume-check e il checkpoint")
+        state = recovery.validate(args.resume_check)
+        report("Input verificati ·", state["status"], "·", state["verification"])
+        return 0
+    if args.resume:
+        if args.prompt or args.follow_up or args.check or args.write or args.edit_file or args.reference or args.adaptive:
+            parser.error("La ripresa richiede solo il checkpoint e nuovi limiti")
+        state = recovery.validate(args.resume)
+        args.prompt = recovery.resume_prompt(state)
+        if state["mode"] == "isolated":
+            args.isolated = True
+        else:
+            args.adaptive = "files"
+            args.reference = [Path(name) for name in state["files"]]
     if args.diff or args.apply or args.rollback:
         if len(sys.argv) != 3 or args.prompt or args.check:
             parser.error("Usa solo l'operazione locale e il file della proposta")
@@ -523,18 +542,21 @@ def main():
             if args.report:
                 save_report(args.report, budget, "check", None)
             return 0
+        if args.resume and recovery.validate(args.resume) != state:
+            raise ValueError("Checkpoint changed during startup")
         if args.stage:
             args.stage.touch(mode=0o600, exist_ok=False)
         record = (Record(budget, prompts, args.checkpoint, args.metrics, session["model"], mode)
                   if args.checkpoint or args.metrics else None)
         if record:
+            record.focused = focused
             record.data.update(schema=2, limits=limits, adaptive=bool(args.adaptive), preflight_ns=preflight_ns)
         try:
             result, status, usage = run_session(client, thread, budget, prompts, record, guard)
         except (RuntimeError, ValueError, KeyError, TypeError, queue.Empty, OSError, KeyboardInterrupt):
             if record:
-                record.note("Stato da verificare")
                 record.event("unconfirmed", cause=guard.reason)
+                record.note("Stato da verificare")
             raise
         if focused and focused.targets and not focused.changed:
             report("Nessuna modifica proposta")
@@ -549,6 +571,8 @@ def main():
                 report("Proposta locale · esamina con --diff" if result == 0 else "Proposta incompleta · solo revisione")
         if record:
             record.event("finish", status=status, tokens=guard.tokens, cause=guard.check(), exit_code=result)
+            record.exit_code = result
+            record.note(status)
         if args.report:
             save_report(args.report, budget, status, usage)
         return result

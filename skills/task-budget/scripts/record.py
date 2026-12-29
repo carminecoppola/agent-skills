@@ -29,6 +29,8 @@ class Record:
         self.start = time.monotonic()
         self.turn = 0
         self.actions = {}
+        self.focused = None
+        self.exit_code = None
         self.last = ""
         self.data = {
             "schema": 1, "model": model, "mode": mode, "budget": str(budget.fraction),
@@ -73,6 +75,23 @@ class Record:
         next_step = pending[0] if pending else "Verifica il risultato e i test prima di proseguire."
         quota = "\n".join(f"{label} · {current}% usato, soglia {target}%"
                           for label, _, current, target in self.budget.readings())
+        if self.checkpoint.suffix == ".json":
+            from recovery import digest
+            tools = self.focused
+            files = {name: digest(value) for name, value in tools.originals.items()} if tools else {}
+            verification = ("Test non richiesto" if not tools or not tools.test_file else
+                            "Test finale mancante" if tools.test_result is None else
+                            f"Test finale · uscita {tools.test_result}")
+            state = {
+                "version": 1, "workspace": str(Path.cwd()), "mode": self.data["mode"],
+                "status": status, "exit_code": self.exit_code, "goal": self.prompts[0],
+                "actions": list(self.actions.values()), "last_message": self.last,
+                "verification": verification, "next_step": next_step, "files": files,
+                "staged": bool(tools and tools.stage), "limits": self.data.get("limits"),
+                "events": self.data["events"],
+            }
+            save(self.checkpoint, json.dumps(state, indent=2, ensure_ascii=False) + "\n")
+            return
         text = f"""# Task Budget · Punto di ripresa
 
 Stato · {status} | Turno {self.turn}/{len(self.prompts)}
