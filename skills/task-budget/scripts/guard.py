@@ -19,8 +19,8 @@ class Guard:
         self.calls = 0
         self.reason = None
         self.last_usage = None
-        self.last_turn = None
-        self.observations = 0
+        self.completed_turns = set()
+        self.usage_turns = set()
         self.reserves = {}
         for minutes, reserve in ((300, reserve_5h), (10080, reserve_week)):
             if reserve is None:
@@ -51,7 +51,7 @@ class Guard:
             self.stop("quota")
         return self.reason
 
-    def observe(self, usage):
+    def observe(self, turn, usage):
         for field in ("totalTokens", "inputTokens", "outputTokens"):
             if type(usage.get(field)) is not int or usage[field] < 0:
                 return self.stop("telemetry")
@@ -63,7 +63,7 @@ class Guard:
             return self.stop("telemetry")
         self.tokens = total
         self.last_usage = usage
-        self.observations += 1
+        self.usage_turns.add(turn)
         if self.max_tokens and total >= self.max_tokens:
             self.stop("tokens")
         return self.reason

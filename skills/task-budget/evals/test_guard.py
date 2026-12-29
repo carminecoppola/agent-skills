@@ -7,6 +7,12 @@ from budget import run_turn, run_session, observe_quota
 from guard import Guard
 
 
+def tokens(turn, total, thread="t"):
+    return {"method": "thread/tokenUsage/updated", "params": {
+        "threadId": thread, "turnId": turn, "tokenUsage": {
+            "total": {"totalTokens": total, "inputTokens": total - 1, "outputTokens": 1}}}}
+
+
 def events(*middle):
     client = Mock(focused=None)
     client.send.side_effect = [1, 2]
@@ -14,6 +20,16 @@ def events(*middle):
         {"id": 1, "result": {"turn": {"id": "a"}}}, *middle,
         {"method": "turn/completed", "params": {
             "threadId": "t", "turn": {"id": "a", "status": "completed"}}}]
+    return client
+
+
+def follow_up(*frames):
+    client = events(tokens("a", 30))
+    client.send.side_effect = [1, 2, 3]
+    client.call.return_value = {"rateLimits": snapshot(20, 40)}
+    end = {"method": "turn/completed", "params": {
+        "threadId": "t", "turn": {"id": "b", "status": "completed"}}}
+    client.next.side_effect = [*client.next.side_effect, *frames, end]
     return client
 
 
@@ -114,3 +130,39 @@ class GuardTests(unittest.TestCase):
         self.assertEqual((code, status, usage["totalTokens"]), (2, "completed", 11))
         self.assertEqual(guard.reason, "tokens")
         self.assertEqual(client.send.call_count, 1)
+
+    def test_prior_turn_tokens_during_follow_up(self):
+        start = {"id": 2, "result": {"turn": {"id": "b"}}}
+        for late, current, expected in ((110, 60, "tokens"), (40, 35, "telemetry"),
+                                        (40, None, "telemetry"), (40, 60, None), (30, 60, None)):
+            for before_start in (False, True):
+                with self.subTest(late=late, current=current, before_start=before_start):
+                    budget = Budget(snapshot(20, 40), 5)
+                    guard = Guard(budget, max_tokens=100)
+                    delayed = tokens("a", late)
+                    frames = [delayed, start] if before_start else [start, delayed]
+                    frames.extend([tokens("a", 999, "other"), tokens("unknown", 999)])
+                    if current is not None:
+                        frames.append(tokens("b", current))
+                    client = follow_up(*frames)
+                    code, _, usage = run_session(client, "t", budget, ["first", "next"], guard=guard)
+                    self.assertEqual(guard.reason, expected)
+                    self.assertEqual(code, 2 if expected else 0)
+                    self.assertEqual(usage["totalTokens"], max(late, current or 0))
+                    interrupts = [call.args[1] for call in client.send.call_args_list
+                                  if call.args[0] == "turn/interrupt"]
+                    self.assertEqual(interrupts, [{"threadId": "t", "turnId": "b"}]
+                                     if expected and current is not None else [])
+
+    def test_prior_turn_tokens_during_second_final_read(self):
+        client = follow_up({"id": 2, "result": {"turn": {"id": "b"}}}, tokens("b", 60))
+
+        def read(method, params, on_event):
+            if client.call.call_count == 2:
+                on_event(tokens("a", 110))
+            return {"rateLimits": snapshot(20, 40)}
+
+        client.call.side_effect = read
+        guard = Guard(self.budget, max_tokens=100)
+        code, _, usage = run_session(client, "t", self.budget, ["first", "next"], guard=guard)
+        self.assertEqual((code, guard.reason, usage["totalTokens"]), (2, "tokens", 110))

@@ -166,7 +166,7 @@ def observe_quota(data, guard, record):
 def observe_tokens(data, guard, record):
     update = data["tokenUsage"]
     usage = update["total"]
-    guard.observe(usage)
+    guard.observe(data["turnId"], usage)
     if record and guard.last_usage is usage:
         context = update.get("modelContextWindow")
         if type(context) is not int or context < 0:
@@ -195,9 +195,9 @@ def monitor_turn(client, thread, prompt, record, worker, guard):
                 guard.stop("telemetry")
             if now >= deadline:
                 guard.stop("stale")
-            if guard.reason:
-                if not turn:
-                    raise RuntimeError("Turn status unconfirmed")
+            if guard.reason and not turn and now >= min(deadline, guard.deadline()):
+                raise RuntimeError("Turn status unconfirmed")
+            if guard.reason and turn:
                 worker.cancel.set()
                 report("\nInterruzione richiesta ·", guard.reason)
                 stop = client.send("turn/interrupt", {"threadId": thread, "turnId": turn})
@@ -227,7 +227,7 @@ def monitor_turn(client, thread, prompt, record, worker, guard):
                     raise RuntimeError("Unknown terminal status")
                 if status == "completed" and stop:
                     status = "completed_after_request"
-                guard.last_turn = turn
+                guard.completed_turns.add(turn)
                 if record:
                     record.event("end", status=status, cause=guard.check())
                 return status, guard.last_usage
@@ -236,9 +236,11 @@ def monitor_turn(client, thread, prompt, record, worker, guard):
             if observe_quota(data, guard, record) and not stop:
                 deadline = time.monotonic() + guard.stale_seconds
         active = turn and data.get("threadId") == thread and data.get("turnId") == turn
-        if active and method == "thread/tokenUsage/updated":
+        # Usage is cumulative for the thread, even when a previous turn reports late.
+        prior = data.get("threadId") == thread and data.get("turnId") in guard.completed_turns
+        if method == "thread/tokenUsage/updated" and (active or prior):
             observe_tokens(data, guard, record)
-            if pending_read and not guard.check() and time.monotonic() < min(deadline, read_deadline):
+            if active and pending_read and not guard.check() and time.monotonic() < min(deadline, read_deadline):
                 if guard.allow_read():
                     worker.dispatch(pending_read)
                 pending_read = None
@@ -375,7 +377,7 @@ def after_turn(message, thread, guard, record):
     if method == "account/rateLimits/updated":
         observe_quota(data, guard, record)
     if (method == "thread/tokenUsage/updated" and data.get("threadId") == thread
-            and data.get("turnId") == guard.last_turn):
+            and data.get("turnId") in guard.completed_turns):
         observe_tokens(data, guard, record)
 
 
@@ -389,13 +391,12 @@ def run_session(client, thread, budget, prompts, record=None, guard=None):
             record.turn = index
             record.event("start")
             record.note("In corso")
-        observations = guard.observations
         status, usage = run_turn(client, thread, budget, prompt, record, guard)
         try:
             final = read_quota(client, thread, lambda msg: after_turn(msg, thread, guard, record))
             reached = budget.update(final, time.time())
             usage = guard.last_usage
-            if guard.max_tokens and observations == guard.observations:
+            if guard.max_tokens and not guard.completed_turns <= guard.usage_turns:
                 guard.stop("telemetry")
         except (RuntimeError, ValueError, KeyError, queue.Empty, OSError):
             display(budget, status, usage, verified=False)
