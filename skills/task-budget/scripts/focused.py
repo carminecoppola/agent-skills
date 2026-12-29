@@ -75,7 +75,7 @@ def run_test(files, test_file, cancel=None):
 class Focused:
     def __init__(self, target, references, test_file=None, stage=None):
         self.targets = [target] if isinstance(target, Path) else target
-        if not self.targets:
+        if not self.targets and (not references or stage or test_file):
             raise ValueError("Select at least one editable file")
         self.test_file = test_file
         self.files = [*self.targets, *references]
@@ -118,6 +118,13 @@ class Focused:
             staging.verify(path, self.originals[path.name])
 
     def settings(self):
+        if not self.targets:
+            return {
+                "isolatedDynamicTools": True, "environments": [],
+                "dynamicTools": [tool("read_files", "Read the authorized files together.", [])],
+                "baseInstructions": "Analyze only these files. Read them once.",
+                "developerInstructions": "Report missing dependencies briefly.",
+            }
         names = ", ".join(path.name for path in self.targets)
         fields = ["old", "new"] if len(self.targets) == 1 else ["file", "old", "new"]
         tools = [
@@ -158,7 +165,7 @@ class Focused:
             self.test_result, output = self.test_job()()
             return f"Test exit code {self.test_result}\n{output}"
         fields = {"old", "new"} if len(self.targets) == 1 else {"file", "old", "new"}
-        if name != "replace_block" or set(args) != fields:
+        if not self.targets or name != "replace_block" or not isinstance(args, dict) or set(args) != fields:
             raise ValueError("Unsupported operation")
         target = Path(args.get("file", self.targets[0].name))
         if target not in self.targets:

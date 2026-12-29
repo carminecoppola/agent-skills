@@ -368,6 +368,36 @@ def positive(text):
     return value
 
 
+def preflight(args):
+    """Route by declared scope only. Never infer permissions from prompt text."""
+    start = time.perf_counter_ns()
+    scope = args.adaptive
+    if scope == "text":
+        if args.write or args.reference or args.edit_file:
+            raise ValueError("Text scope requires only the prompt")
+        args.isolated = True
+    if scope == "workspace" and (args.isolated or args.reference or args.edit_file):
+        raise ValueError("Workspace scope conflicts with restricted inputs")
+    if scope == "files" and (args.isolated or args.write or not (args.edit_file or args.reference)):
+        raise ValueError("File scope requires explicit targets or references")
+    focused = None
+    if args.edit_file or args.reference:
+        focused = Focused(args.edit_file or [], args.reference, args.test_file, args.stage)
+        if args.max_test_runs:
+            focused.max_tests = args.max_test_runs
+        mode = "focused-test" if args.test_file else "focused" if args.edit_file else "focused-read"
+        detail = f"{len(focused.files)} file, {sum(map(len, focused.contents.values()))} caratteri"
+        detail += " · dipendenze esterne richiedono un nuovo scope"
+    elif args.isolated:
+        mode, detail = "isolated", "Solo testo, nessuno strumento"
+    else:
+        mode = "write" if args.write else "read"
+        detail = "Workspace · " + ("scrittura autorizzata" if args.write else "sola lettura")
+    elapsed = time.perf_counter_ns() - start
+    report("Preflight ·", mode, "·", detail, "·", elapsed, "ns")
+    return focused, mode, elapsed
+
+
 def main():
     parser = argparse.ArgumentParser(description="Controlla la quota Codex durante una sessione.")
     parser.add_argument("--report", type=Path, help="Salva un resoconto HTML locale")
@@ -377,6 +407,9 @@ def main():
     modes.add_argument("--isolated", action="store_true", help="Usa solo il testo fornito, senza strumenti")
     modes.add_argument("--write", action="store_true", help="Consenti modifiche nel progetto corrente")
     modes.add_argument("--edit-file", type=Path, action="append", help="Una sostituzione per file, ripetibile")
+    parser.add_argument("--adaptive", choices=["text", "files", "workspace"],
+                        help="Selezione deterministica in base allo scope dichiarato")
+    parser.add_argument("--preflight", action="store_true", help="Controllo locale, senza Codex o quota")
     parser.add_argument("--test-file", type=Path, help="Test Python predefinito in sandbox macOS")
     parser.add_argument("--reference", type=Path, action="append", default=[], help="File di sola lettura per --edit-file")
     parser.add_argument("--plan", action="store_true", help="Mostra il piano senza generare token")
@@ -419,11 +452,13 @@ def main():
         parser.error("--follow-up richiede un prompt iniziale")
     if args.check and args.plan:
         parser.error("--plan richiede un prompt")
-    if (args.reference or args.test_file) and not args.edit_file:
+    if (args.test_file or (args.reference and args.adaptive != "files")) and not args.edit_file:
         parser.error("--reference e --test-file richiedono --edit-file")
-    if args.edit_file and args.follow_up:
+    if (args.edit_file or args.reference) and args.follow_up:
         parser.error("--edit-file gestisce un solo turno")
-    if (args.check or args.plan) and (args.metrics or args.checkpoint):
+    if args.preflight and (args.check or args.plan or args.report or args.stage):
+        parser.error("--preflight è un controllo locale autonomo")
+    if (args.check or args.plan or args.preflight) and (args.metrics or args.checkpoint):
         parser.error("Le tracce richiedono una sessione attiva")
     paths = [path.resolve() for path in (args.report, args.metrics, args.checkpoint, args.stage) if path]
     if len(set(paths)) != len(paths) or any(path.exists() or not path.parent.is_dir() for path in paths):
@@ -433,9 +468,10 @@ def main():
     fraction = percent(args.percent)
     if not fraction:
         parser.error("La percentuale deve essere positiva")
-    focused = Focused(args.edit_file, args.reference, args.test_file, args.stage) if args.edit_file else None
-    if focused and args.max_test_runs:
-        focused.max_tests = args.max_test_runs
+    focused, mode, preflight_ns = preflight(args)
+    if args.preflight:
+        report("Quota e disponibilità del server da verificare con --plan")
+        return 0
     client = Client(focused)
     try:
         client.call("initialize", {
@@ -478,7 +514,6 @@ def main():
                 save_report(args.report, budget, "check", None)
             return 0
         prompts = [args.prompt, *args.follow_up]
-        mode = "focused-test" if args.test_file else "focused" if focused else "isolated" if args.isolated else "write" if args.write else "read"
         preview(budget, prompts, mode, session["model"], args.history)
         limits = guard.config()
         limits["staged"] = bool(args.stage)
@@ -493,7 +528,7 @@ def main():
         record = (Record(budget, prompts, args.checkpoint, args.metrics, session["model"], mode)
                   if args.checkpoint or args.metrics else None)
         if record:
-            record.data.update(schema=2, limits=limits)
+            record.data.update(schema=2, limits=limits, adaptive=bool(args.adaptive), preflight_ns=preflight_ns)
         try:
             result, status, usage = run_session(client, thread, budget, prompts, record, guard)
         except (RuntimeError, ValueError, KeyError, TypeError, queue.Empty, OSError, KeyboardInterrupt):
@@ -501,7 +536,7 @@ def main():
                 record.note("Stato da verificare")
                 record.event("unconfirmed", cause=guard.reason)
             raise
-        if focused and not focused.changed:
+        if focused and focused.targets and not focused.changed:
             report("Nessuna modifica proposta")
             result = 2
         if args.test_file and focused.test_result != 0:
