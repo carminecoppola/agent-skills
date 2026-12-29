@@ -5,7 +5,7 @@ import os
 import stat
 from pathlib import Path
 
-from record import save
+from record import PrivateFile, save
 
 
 def snapshot(path):
@@ -37,8 +37,8 @@ def replace(path, expected, text):
     return snapshot(path)
 
 
-def store(path, data):
-    save(path, json.dumps(data, ensure_ascii=False, indent=2) + "\n")
+def store(artifact, data):
+    artifact.write(json.dumps(data, ensure_ascii=False, indent=2) + "\n")
 
 
 def load(path):
@@ -69,7 +69,9 @@ def diff(data):
 
 
 def apply(path, *, rollback=False):
+    artifact = PrivateFile(path, existing=True)
     data = load(path)
+    artifact.verify()
     if not rollback and (data["ready"] is not True or data["applied"] or
                          (data["test"] and data["test_result"] != 0)):
         raise ValueError("Proposal incomplete, unverified or already applied")
@@ -82,6 +84,7 @@ def apply(path, *, rollback=False):
            for value in changes.values()):
         raise ValueError("Invalid proposal text")
     for name in list(data["applied"] if rollback else changes):
+        artifact.verify()
         original = data["files"][name]
         if rollback:
             restored = replace(Path(name), data["applied"][name], original["text"])
@@ -90,5 +93,5 @@ def apply(path, *, rollback=False):
             data["ready"] = False
         else:
             data["applied"][name] = replace(Path(name), original, changes[name])
-        store(path, data)
+        store(artifact, data)
     return data

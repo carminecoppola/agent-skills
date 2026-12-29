@@ -87,6 +87,7 @@ class Focused:
             if sys.platform != "darwin" or not Path("/usr/bin/sandbox-exec").is_file():
                 raise ValueError("Isolated tests require macOS sandbox-exec")
         self.stage = stage
+        self.artifact = None
         self.originals = {}
         self.contents = {}
         self.changed = set()
@@ -105,7 +106,9 @@ class Focused:
 
     def write_proposal(self, ready=False):
         if self.stage:
-            staging.store(self.stage, {
+            if self.artifact is None:
+                self.artifact = staging.PrivateFile(self.stage)
+            staging.store(self.artifact, {
                 "version": 1, "workspace": str(Path.cwd()), "files": self.originals,
                 "targets": [path.name for path in self.targets],
                 "changes": {path.name: self.contents[path.name] for path in self.targets if path in self.changed},

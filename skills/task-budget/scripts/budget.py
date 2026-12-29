@@ -557,7 +557,7 @@ def main():
     client = Client(focused)
     try:
         client.call("initialize", {
-            "clientInfo": {"name": "task_budget", "version": "0.1.0", "title": "Task budget"},
+            "clientInfo": {"name": "task_budget", "version": "0.2.0-dev", "title": "Task budget"},
             "capabilities": {"experimentalApi": True, "requestAttestation": False},
         })
         client.send("initialized", {}, notify=True)
@@ -607,8 +607,6 @@ def main():
             return 0
         if args.resume and recovery.validate(args.resume) != state:
             raise ValueError("Checkpoint changed during startup")
-        if args.stage:
-            args.stage.touch(mode=0o600, exist_ok=False)
         record = (Record(budget, prompts, args.checkpoint, args.metrics, session["model"], mode)
                   if args.checkpoint or args.metrics else None)
         if record:

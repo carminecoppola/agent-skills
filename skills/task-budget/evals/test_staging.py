@@ -68,3 +68,31 @@ class StagingTests(unittest.TestCase):
                 staging.apply(self.path)
         self.assertEqual(before, set(Path.cwd().iterdir()))
         self.assertEqual(self.target.read_bytes(), b"old\r\n")
+
+    def test_external_proposal_replacement_is_preserved(self):
+        self.path.write_text("external")
+        with self.assertRaises(ValueError):
+            self.tools.write_proposal(ready=True)
+        self.assertEqual(self.path.read_text(), "external")
+
+    def test_partial_apply_records_only_completed_changes(self):
+        second = Path("two.py")
+        second.write_text("before")
+        bundle = Path("multi.json")
+        tools = Focused([self.target, second], [], stage=bundle)
+        for file, old in (("policy.py", "old"), ("two.py", "before")):
+            tools.run("replace_block", {"file": file, "old": old, "new": "new"})
+        tools.write_proposal(ready=True)
+        replace = staging.replace
+
+        def fail_second(path, expected, text):
+            if path == second:
+                raise OSError("failure")
+            return replace(path, expected, text)
+
+        with patch("staging.replace", side_effect=fail_second), self.assertRaises(OSError):
+            staging.apply(bundle)
+        self.assertEqual(set(staging.load(bundle)["applied"]), {"policy.py"})
+        staging.apply(bundle, rollback=True)
+        self.assertEqual(self.target.read_bytes(), b"old\r\n")
+        self.assertEqual(second.read_text(), "before")

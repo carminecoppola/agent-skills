@@ -20,12 +20,35 @@ def save(path, text, mode=0o600, before_replace=None):
         Path(file.name).unlink(missing_ok=True)
 
 
+class PrivateFile:
+    """Track a controller-owned artifact across atomic replacements."""
+    def __init__(self, path, *, existing=False):
+        self.path = path
+        if not existing:
+            path.touch(mode=0o600, exist_ok=False)
+        self.identity = self.stat()
+
+    def stat(self):
+        info = self.path.lstat()
+        if self.path.is_symlink() or not self.path.is_file() or info.st_nlink != 1:
+            raise ValueError("Invalid private artifact")
+        return (info.st_dev, info.st_ino, info.st_mtime_ns, info.st_ctime_ns, info.st_size)
+
+    def verify(self):
+        if self.stat() != self.identity:
+            raise ValueError("Private artifact changed externally")
+
+    def write(self, text):
+        save(self.path, text, before_replace=self.verify)
+        self.identity = self.stat()
+
+
 class Record:
     def __init__(self, budget, prompts, checkpoint, metrics, model, mode):
         self.budget = budget
         self.prompts = prompts
-        self.checkpoint = checkpoint
-        self.metrics = metrics
+        self.checkpoint = PrivateFile(checkpoint) if checkpoint else None
+        self.metrics = PrivateFile(metrics) if metrics else None
         self.start = time.monotonic()
         self.turn = 0
         self.actions = {}
@@ -36,9 +59,6 @@ class Record:
             "schema": 1, "model": model, "mode": mode, "budget": str(budget.fraction),
             "planned": len(prompts), "events": [],
         }
-        for path in (checkpoint, metrics):
-            if path:
-                path.touch(mode=0o600, exist_ok=False)
         self.event("baseline")
 
     def event(self, kind, **details):
@@ -48,7 +68,7 @@ class Record:
             event["used"] = {key: str(value) for key, value in self.budget.current.items()}
         self.data["events"].append(event)
         if self.metrics:
-            save(self.metrics, json.dumps(self.data, indent=2) + "\n")
+            self.metrics.write(json.dumps(self.data, indent=2) + "\n")
 
     def item(self, item):
         if not self.checkpoint:
@@ -75,7 +95,7 @@ class Record:
         next_step = pending[0] if pending else "Verifica il risultato e i test prima di proseguire."
         quota = "\n".join(f"{label} · {current}% usato, soglia {target}%"
                           for label, _, current, target in self.budget.readings())
-        if self.checkpoint.suffix == ".json":
+        if self.checkpoint.path.suffix == ".json":
             from recovery import digest
             tools = self.focused
             files = {name: digest(value) for name, value in tools.originals.items()} if tools else {}
@@ -90,7 +110,7 @@ class Record:
                 "staged": bool(tools and tools.stage), "limits": self.data.get("limits"),
                 "events": self.data["events"],
             }
-            save(self.checkpoint, json.dumps(state, indent=2, ensure_ascii=False) + "\n")
+            self.checkpoint.write(json.dumps(state, indent=2, ensure_ascii=False) + "\n")
             return
         text = f"""# Task Budget · Punto di ripresa
 
@@ -110,7 +130,7 @@ Stato · {status} | Turno {self.turn}/{len(self.prompts)}
 Controlla le modifiche locali e l'esito dei comandi. Usa questo promemoria in una nuova sessione.
 {next_step}
 """
-        save(self.checkpoint, text)
+        self.checkpoint.write(text)
 
 
 def preview(budget, prompts, mode, model, history=None):
