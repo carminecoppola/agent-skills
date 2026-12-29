@@ -1,0 +1,24 @@
+--- a/policy.py
++++ b/policy.py
+@@ -16,8 +16,20 @@
+ 
+ 
+ def threshold(initial, fraction):
++    from decimal import localcontext
++
+     initial = percent(initial)
+-    return initial + (100 - initial) * percent(fraction) / 100
++    fraction = percent(fraction)
++    if initial == 100 or not fraction:
++        return initial
++
++    with localcontext() as ctx:
++        ctx.prec = (
++            5
++            + max(0, -initial.as_tuple().exponent)
++            + max(0, -fraction.as_tuple().exponent)
++        )
++        return initial + (100 - initial) * fraction / 100
+ 
+ 
+ class Budget:

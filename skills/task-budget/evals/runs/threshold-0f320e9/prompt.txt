@@ -1,0 +1,6 @@
+Return only the corrected Python functions, no Markdown or explanation. Keep signatures. Put any imports inside functions.
+Fix threshold for exact Decimal arithmetic, even under low context precision. The helper validates 0 to 100. Preserve tiny fractions: threshold(20,'1e-30') must equal Decimal('20.0000000000000000000000000000008'). Avoid changing global context. Import localcontext from decimal inside the function.
+policy.py
+def threshold(initial, fraction):
+    initial = percent(initial)
+    return initial + (100 - initial) * percent(fraction) / 100

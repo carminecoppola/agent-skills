@@ -56,6 +56,25 @@ python3 .agents/skills/task-budget/scripts/budget.py --plan --adaptive text \
 
 The adaptive selector uses explicit scope, file availability and size. It does not infer permissions from the prompt. History informs the preview. Quota and guard checks can prevent execution. See [architecture](ARCHITECTURE.md) for telemetry and limits.
 
+## Repair a Python function with a short prompt
+
+From the directory containing the files, use a trusted, self-contained Python test that exits nonzero on failure. The first command is offline. The second spends quota on one isolated turn, then tests a private proposal locally on macOS. Use a new stage path outside the project.
+
+```sh
+python3 .agents/skills/task-budget/scripts/budget.py --preflight \
+  --repair-file policy.py --test-file check.py --stage ../proposal.json \
+  --max-tokens 1000 "Fix threshold for tiny positive fractions"
+python3 .agents/skills/task-budget/scripts/budget.py \
+  --repair-file policy.py --test-file check.py --stage ../proposal.json \
+  --max-tokens 1000 "Fix threshold for tiny positive fractions"
+```
+
+The selector matches top-level Python function names in the task. Use repeatable `--function NAME` to resolve ambiguity, and repeat `--repair-file` for several files. The preflight lists the selection. Up to four distinct, undecorated functions and relevant imports are sent with the task, within 3,000 characters. Tests and references remain local. Describe the expected behavior explicitly. Use `--reference` for local test dependencies. The regular focused file limits apply.
+
+The controller requires a single completed answer containing just the selected functions. It checks signatures, syntax and scope, and restricts new imports to standard-library modules already imported by the file. The AST checks are structural. Use trusted code and review the diff before applying. The local test runs once on a temporary copy after a successful turn and final quota check. Failed tests leave a review-only proposal. Use `--diff` and `--apply` as below, or explicitly add `--apply-tested` for automatic application after a successful test. A passing test covers only its assertions. The token threshold remains observational.
+
+[Single live repair and offline replay](evals/runs/threshold-0f320e9/README.md)
+
 ## Plan, edit and resume
 
 For a small change, repeat `--edit-file` for writable files and `--reference` for read-only context. Use UTF-8 files in the current directory, with at most 12 KB per file and 12,000 characters in total. The isolated session can read these files together and replace one unique block per target. This mode requires Codex support for isolated dynamic tools.
