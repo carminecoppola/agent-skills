@@ -6,6 +6,7 @@ import sys
 import unittest
 from contextlib import redirect_stderr
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch
 
 import test_budget
@@ -41,14 +42,18 @@ for raw in sys.stdin:
             sys.exit(1)
         result = dict(turn=dict(id="u"))
         send(id=msg["id"], result=result)
-        if sys.argv[1] == "repair":
+        if sys.argv[1] in ("repair", "missing_usage"):
+            prompt = msg["params"]["input"][0]["text"]
+            if "def unused" in prompt or "check.py" in prompt or "def add" not in prompt:
+                sys.exit(1)
             send(method="item/completed", params=dict(threadId="t", turnId="u", item=dict(
                 type="agentMessage", id="a", phase="final_answer", text="def add(a,b): return a + b")))
         else:
             send(method="item/tool/call", id=msg["id"], params=dict(
                 threadId="t", turnId="u", callId="c", tool="replace_block", arguments=dict(old="old", new="new")))
-        send(method="thread/tokenUsage/updated", params=dict(
-            threadId="t", turnId="u", tokenUsage=dict(total=dict(inputTokens=8,outputTokens=2,totalTokens=10))))
+        if sys.argv[1] != "missing_usage":
+            send(method="thread/tokenUsage/updated", params=dict(
+                threadId="t", turnId="u", tokenUsage=dict(total=dict(inputTokens=8,outputTokens=2,totalTokens=10))))
         send(method="turn/completed", params=dict(threadId="t", turn=dict(id="u", status="completed")))
         continue
     elif method == "turn/interrupt":
@@ -73,7 +78,10 @@ class CLITests(unittest.TestCase):
             self.assertEqual(cmd[0], "codex")
             return spawn([sys.executable, "-B", "-c", SERVER, scenario], **kwargs)
 
-        with patch.object(sys, "argv", self.args), patch("budget.subprocess.Popen", side_effect=server):
+        # Replace just the server. The local test runner still uses the real subprocess module.
+        fake = SimpleNamespace(Popen=server, PIPE=subprocess.PIPE, DEVNULL=subprocess.DEVNULL,
+                               TimeoutExpired=subprocess.TimeoutExpired)
+        with patch.object(sys, "argv", self.args), patch.object(budget, "subprocess", fake):
             with redirect_stderr(io.StringIO()):
                 return budget.main()
 
@@ -124,3 +132,33 @@ class CLITests(unittest.TestCase):
             self.assertIn("policy.py", state["actions"][0])
             self.assertNotIn("policy.py", Path("metrics.json").read_text())
             self.assertNotIn("Fix add", Path("metrics.json").read_text())
+
+    def test_missing_telemetry_blocks_repair(self):
+        self.target.write_text("def add(a,b): return a - b\n")
+        self.args = ["budget.py", "--repair-file", "policy.py", "--stage", "bundle.json",
+                     "--test-file", "check.py", "--apply-tested", "--max-tokens", "1000", "Fix add"]
+        with patch("focused.sys.platform", "darwin"), patch.object(Path, "is_file", return_value=True), \
+                patch("focused.run_test") as run:
+            self.assertEqual(self.session("missing_usage"), 2)
+            run.assert_not_called()
+        self.assertFalse(Path("bundle.json").exists())
+        self.assertIn("a - b", self.target.read_text())
+
+    @unittest.skipUnless(sys.platform == "darwin" and Path("/usr/bin/sandbox-exec").is_file(),
+                         "Requires macOS sandbox-exec")
+    def test_repair_with_real_local_runner(self):
+        original = "def unused(): return 'private'\n\ndef add(a,b): return a - b\n"
+        self.target.write_text(original)
+        Path("check.py").write_text("from policy import add\nassert add(2, 3) == 5\n")
+        self.args = ["budget.py", "--repair-file", "policy.py", "--stage", "bundle.json",
+                     "--test-file", "check.py", "--max-tokens", "1000", "Fix add"]
+        with patch.object(sys, "argv", [*self.args, "--preflight"]):
+            self.assertEqual(budget.main(), 0)
+        self.assertFalse(Path("requests.txt").exists())
+        self.args.append("--apply-tested")
+        self.assertEqual(self.session("repair"), 0)
+        self.assertIn("return a + b", self.target.read_text())
+        self.assertIn("def unused", self.target.read_text())
+        with patch.object(sys, "argv", ["budget.py", "--rollback", "bundle.json"]):
+            self.assertEqual(budget.main(), 0)
+        self.assertEqual(self.target.read_text(), original)
