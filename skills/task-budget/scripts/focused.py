@@ -8,7 +8,7 @@ import sys
 import tempfile
 from pathlib import Path
 
-from record import save
+import staging
 
 
 def tool(name, description, fields):
@@ -73,7 +73,7 @@ def run_test(files, test_file, cancel=None):
 
 
 class Focused:
-    def __init__(self, target, references, test_file=None):
+    def __init__(self, target, references, test_file=None, stage=None):
         self.targets = [target] if isinstance(target, Path) else target
         if not self.targets:
             raise ValueError("Select at least one editable file")
@@ -86,6 +86,8 @@ class Focused:
                 self.files.append(test_file)
             if sys.platform != "darwin" or not Path("/usr/bin/sandbox-exec").is_file():
                 raise ValueError("Isolated tests require macOS sandbox-exec")
+        self.stage = stage
+        self.originals = {}
         self.contents = {}
         self.changed = set()
         self.test_result = None
@@ -94,13 +96,26 @@ class Focused:
         self.reads = 0
         self.read_revision = None
         for path in self.files:
-            if path.parent != Path(".") or path.is_symlink() or not path.is_file():
-                raise ValueError("Use regular files in the current directory")
-            if path.name in self.contents or path.stat().st_size > 12000:
-                raise ValueError("Use distinct files of at most 12 KB")
-            self.contents[path.name] = path.read_bytes().decode("utf-8")
+            if path.name in self.contents:
+                raise ValueError("Use distinct files")
+            self.originals[path.name] = staging.snapshot(path)
+            self.contents[path.name] = self.originals[path.name]["text"]
         if sum(len(text) for text in self.contents.values()) > 12000:
             raise ValueError("Combined context exceeds 12,000 characters")
+
+    def write_proposal(self, ready=False):
+        if self.stage:
+            staging.store(self.stage, {
+                "version": 1, "workspace": str(Path.cwd()), "files": self.originals,
+                "targets": [path.name for path in self.targets],
+                "changes": {path.name: self.contents[path.name] for path in self.targets if path in self.changed},
+                "applied": {}, "ready": ready, "test": self.test_file.name if self.test_file else None,
+                "test_result": self.test_result,
+            })
+
+    def verify_workspace(self):
+        for path in self.files:
+            staging.verify(path, self.originals[path.name])
 
     def settings(self):
         names = ", ".join(path.name for path in self.targets)
@@ -154,13 +169,14 @@ class Focused:
         original = self.contents[target.name]
         if target in self.changed or original.find(old) != original.rfind(old) or old not in original:
             raise ValueError("Expected one unique match and one edit per file")
-        if target.is_symlink() or target.read_bytes().decode("utf-8") != original:
-            raise ValueError("File changed since startup")
+        self.verify_workspace()
         updated = original.replace(old, new, 1)
-        if len(updated.encode()) > 12000:
+        if len(updated.encode()) > 12000 or "\0" in updated:
             raise ValueError("Result exceeds 12 KB")
-        save(target, updated, mode=target.stat().st_mode & 0o777)
+        if not self.stage:
+            self.originals[target.name] = staging.replace(target, self.originals[target.name], updated)
         self.contents[target.name] = updated
         self.changed.add(target)
         self.test_result = None
-        return "Edit applied."
+        self.write_proposal()
+        return "Edit staged." if self.stage else "Edit applied."

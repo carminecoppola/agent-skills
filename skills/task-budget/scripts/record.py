@@ -7,11 +7,17 @@ import time
 from pathlib import Path
 
 
-def save(path, text, mode=0o600):
-    with tempfile.NamedTemporaryFile(dir=path.parent, mode="w", encoding="utf-8", delete=False) as file:
-        file.write(text)
+def save(path, text, mode=0o600, before_replace=None):
+    file = tempfile.NamedTemporaryFile(dir=path.parent, mode="w", encoding="utf-8", newline="", delete=False)
+    try:
+        with file:
+            file.write(text)
         os.chmod(file.name, mode)
-    os.replace(file.name, path)
+        if before_replace:
+            before_replace()
+        os.replace(file.name, path)
+    finally:
+        Path(file.name).unlink(missing_ok=True)
 
 
 class Record:

@@ -11,6 +11,7 @@ from pathlib import Path
 
 from policy import Budget, percent
 from guard import Guard
+import staging
 from focused import Focused
 from record import Record, preview
 from summary import display, save_report
@@ -292,6 +293,7 @@ class TestWorker:
             return
         code, output = result
         self.client.focused.test_result = code
+        self.client.focused.write_proposal()
         report(f"\nTest {self.client.focused.test_file} · uscita {code}")
         if self.record:
             self.record.event("test", exit_code=code)
@@ -324,7 +326,7 @@ def handle_tool(client, message, record):
     except (ValueError, OSError, TypeError, KeyError) as error:
         text, success = "Invalid or unavailable operation", False
     if record and success and data.get("tool") == "replace_block":
-        record.item({"type": "fileChange", "id": data["callId"], "status": "completed",
+        record.item({"type": "fileChange", "id": data["callId"], "status": "staged" if client.focused.stage else "completed",
                      "changes": [{"path": data["arguments"].get("file", str(client.focused.targets[0]))}]})
     reply_tool(client, message, success, text)
 
@@ -383,6 +385,11 @@ def main():
     parser.add_argument("--checkpoint", type=Path, help="Nuovo promemoria locale con dati privati")
     parser.add_argument("--follow-up", action="append", default=[], help="Messaggio successivo nello stesso thread")
     parser.add_argument("prompt", nargs="?")
+    parser.add_argument("--stage", type=Path, help="Proposta privata, senza modifiche al progetto")
+    local = parser.add_mutually_exclusive_group()
+    local.add_argument("--diff", type=Path)
+    local.add_argument("--apply", type=Path)
+    local.add_argument("--rollback", type=Path)
     parser.add_argument("--model")
     parser.add_argument("--effort", choices=["minimal", "low", "medium", "high", "xhigh"], default="low")
     parser.add_argument("--max-tokens", type=positive)
@@ -393,6 +400,17 @@ def main():
     parser.add_argument("--reserve-5h")
     parser.add_argument("--reserve-week")
     args = parser.parse_args()
+    if args.diff or args.apply or args.rollback:
+        if len(sys.argv) != 3 or args.prompt or args.check:
+            parser.error("Usa solo l'operazione locale e il file della proposta")
+        if args.diff:
+            staging.diff(staging.load(args.diff))
+        else:
+            staging.apply(args.apply or args.rollback, rollback=bool(args.rollback))
+            report("Rollback completato" if args.rollback else "Proposta applicata")
+        return 0
+    if args.stage and (not args.edit_file or args.plan):
+        parser.error("--stage richiede un turno con --edit-file")
     if args.max_test_runs and not args.test_file:
         parser.error("--max-test-runs richiede --test-file")
     if args.check == bool(args.prompt):
@@ -407,15 +425,15 @@ def main():
         parser.error("--edit-file gestisce un solo turno")
     if (args.check or args.plan) and (args.metrics or args.checkpoint):
         parser.error("Le tracce richiedono una sessione attiva")
-    paths = [path.resolve() for path in (args.report, args.metrics, args.checkpoint) if path]
+    paths = [path.resolve() for path in (args.report, args.metrics, args.checkpoint, args.stage) if path]
     if len(set(paths)) != len(paths) or any(path.exists() or not path.parent.is_dir() for path in paths):
         parser.error("Indica file nuovi e distinti in cartelle esistenti")
-    if any(path and path.is_symlink() for path in (args.report, args.metrics, args.checkpoint)):
+    if any(path and path.is_symlink() for path in (args.report, args.metrics, args.checkpoint, args.stage)):
         parser.error("I file di output devono essere nuovi")
     fraction = percent(args.percent)
     if not fraction:
         parser.error("La percentuale deve essere positiva")
-    focused = Focused(args.edit_file, args.reference, args.test_file) if args.edit_file else None
+    focused = Focused(args.edit_file, args.reference, args.test_file, args.stage) if args.edit_file else None
     if focused and args.max_test_runs:
         focused.max_tests = args.max_test_runs
     client = Client(focused)
@@ -463,12 +481,15 @@ def main():
         mode = "focused-test" if args.test_file else "focused" if focused else "isolated" if args.isolated else "write" if args.write else "read"
         preview(budget, prompts, mode, session["model"], args.history)
         limits = guard.config()
+        limits["staged"] = bool(args.stage)
         limits["max_test_runs"] = focused.max_tests if focused and focused.test_file else None
         report("Modalità", mode, "·", session["model"], "·", json.dumps(limits))
         if args.plan:
             if args.report:
                 save_report(args.report, budget, "check", None)
             return 0
+        if args.stage:
+            args.stage.touch(mode=0o600, exist_ok=False)
         record = (Record(budget, prompts, args.checkpoint, args.metrics, session["model"], mode)
                   if args.checkpoint or args.metrics else None)
         if record:
@@ -481,11 +502,16 @@ def main():
                 record.event("unconfirmed", cause=guard.reason)
             raise
         if focused and not focused.changed:
-            report("Nessuna modifica applicata")
+            report("Nessuna modifica proposta")
             result = 2
         if args.test_file and focused.test_result != 0:
             report("Test finale mancante o fallito")
             result = 2
+        if focused:
+            focused.verify_workspace()
+            if args.stage and focused.changed:
+                focused.write_proposal(ready=result == 0)
+                report("Proposta locale · esamina con --diff" if result == 0 else "Proposta incompleta · solo revisione")
         if record:
             record.event("finish", status=status, tokens=guard.tokens, cause=guard.check(), exit_code=result)
         if args.report:
