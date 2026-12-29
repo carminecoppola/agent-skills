@@ -86,7 +86,7 @@ class ProtocolTests(unittest.TestCase):
 
     def test_preventive_read_gate(self):
         from guard import Guard
-        for reserve, permitted in ((1974, False), (719, True)):
+        for reserve, permitted in ((1974, False), (720, False), (719, True)):
             for reversed_order in (True, False):
                 with self.subTest(reserve=reserve, reversed_order=reversed_order):
                     client = client_with("")
@@ -105,8 +105,20 @@ class ProtocolTests(unittest.TestCase):
                         "threadId": "t", "turn": {"id": "a", "status": "completed" if permitted else "interrupted"}}})
                     budget = Budget(snapshot(20, 40), 5)
                     guard = Guard(budget, max_tokens=1000, read_reserve=reserve)
+                    sent_at = []
+                    original = client.send
+
+                    def capture(method, params):
+                        if method == "turn/interrupt":
+                            sent_at.append(guard.tokens)
+                        return original(method, params)
+
+                    client.send = capture
                     run_turn(client, "t", budget, "review", guard=guard)
                     sent = client.process.stdin.getvalue()
                     self.assertEqual("sensitive file data" in sent, permitted)
                     self.assertEqual(sent.count("turn/interrupt"), int(not permitted))
                     self.assertEqual(guard.reason, None if permitted else "preventive")
+                    if reserve > 1000 and not reversed_order:
+                        self.assertEqual(sent_at, [None])
+                        client.focused.run.assert_not_called()

@@ -261,7 +261,9 @@ def monitor_turn(client, thread, prompt, record, worker, guard):
                     or guard.check() or time.monotonic() >= deadline or guard.admit()):
                 client.reply(message["id"], error={"code": -32600, "message": "Inactive turn"})
             elif guard.read_reserve and data.get("tool") == "read_files":
-                if guard.tokens is None:
+                if guard.read_reserve > guard.max_tokens:
+                    guard.stop("preventive")
+                elif guard.tokens is None:
                     pending_read = message
                     read_deadline = time.monotonic() + 1
                 elif guard.allow_read():
