@@ -91,6 +91,8 @@ def execute(args):
     case = CASES[args.case]
     prepare(case, work)
     cmd = command(case, args.arm, folder, args.model, args.max_tokens)
+    if args.read_reserve:
+        cmd[-1:-1] = ["--read-reserve", str(args.read_reserve)]
     meta = {"case": args.case, "arm": args.arm, "repeat": args.repeat, "order": args.order,
             "model_requested": args.model, "cli": subprocess.check_output(["codex", "--version"], text=True).strip(),
             "os": platform.system(), "python": platform.python_version(),
@@ -122,6 +124,7 @@ def main():
     parser.add_argument("--folder", type=Path)
     parser.add_argument("--model")
     parser.add_argument("--max-tokens", type=int)
+    parser.add_argument("--read-reserve", type=int)
     parser.add_argument("--order", type=int)
     parser.add_argument("--repeat", type=int, default=1)
     parser.add_argument("--concurrent", choices=["yes", "no", "unknown"], default="unknown")
@@ -147,6 +150,8 @@ def main():
             parser.error("Specify case, arm, folder, model, max tokens and order")
         if min(args.repeat, args.order, args.max_tokens) <= 0:
             parser.error("Positive repetition, order and token threshold required")
+        if args.read_reserve is not None and (args.read_reserve <= 0 or args.arm != "C"):
+            parser.error("--read-reserve requires a positive value and arm C")
         return execute(args)
     if args.repeats <= 0:
         parser.error("Use positive repetitions")

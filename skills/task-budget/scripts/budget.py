@@ -182,11 +182,15 @@ def monitor_turn(client, thread, prompt, record, worker, guard):
     turn = None
     stop = None
     observed_items = set()
+    pending_read = None
+    read_deadline = float("inf")
     deadline = time.monotonic() + guard.stale_seconds
     while True:
         now = time.monotonic()
         if not stop:
             guard.check()
+            if now >= read_deadline:
+                guard.stop("telemetry")
             if now >= deadline:
                 guard.stop("stale")
             if guard.reason:
@@ -200,7 +204,7 @@ def monitor_turn(client, thread, prompt, record, worker, guard):
                 deadline = time.monotonic() + 10
         elif now >= deadline:
             raise RuntimeError("Interruption unconfirmed")
-        wait_until = deadline if stop else min(deadline, guard.deadline())
+        wait_until = deadline if stop else min(deadline, guard.deadline(), read_deadline)
         try:
             message = client.next(max(0, wait_until - time.monotonic()))
         except queue.Empty:
@@ -232,6 +236,11 @@ def monitor_turn(client, thread, prompt, record, worker, guard):
         active = turn and data.get("threadId") == thread and data.get("turnId") == turn
         if active and method == "thread/tokenUsage/updated":
             observe_tokens(data, guard, record)
+            if pending_read and not guard.check() and time.monotonic() < min(deadline, read_deadline):
+                if guard.allow_read():
+                    worker.dispatch(pending_read)
+                pending_read = None
+                read_deadline = float("inf")
         if active and method == "item/agentMessage/delta":
             print(data["delta"], end="", flush=True)
         if active and method in ("item/started", "item/completed"):
@@ -248,9 +257,15 @@ def monitor_turn(client, thread, prompt, record, worker, guard):
             if record:
                 record.item(item)
         if method == "item/tool/call" and "id" in message:
-            if (not active or worker.active or data.get("namespace") is not None
+            if (not active or worker.active or pending_read or data.get("namespace") is not None
                     or guard.check() or time.monotonic() >= deadline or guard.admit()):
                 client.reply(message["id"], error={"code": -32600, "message": "Inactive turn"})
+            elif guard.read_reserve and data.get("tool") == "read_files":
+                if guard.tokens is None:
+                    pending_read = message
+                    read_deadline = time.monotonic() + 1
+                elif guard.allow_read():
+                    worker.dispatch(message)
             else:
                 worker.dispatch(message)
         if "local_result" in message and worker.active and not guard.check() and time.monotonic() < deadline:
@@ -488,6 +503,7 @@ def main():
     parser.add_argument("--model")
     parser.add_argument("--effort", choices=["minimal", "low", "medium", "high", "xhigh"], default="low")
     parser.add_argument("--max-tokens", type=positive)
+    parser.add_argument("--read-reserve", type=positive, help="Token da riservare prima di inviare i file")
     parser.add_argument("--max-seconds", type=positive)
     parser.add_argument("--max-tool-calls", type=positive)
     parser.add_argument("--max-test-runs", type=positive, choices=range(1, 4))
@@ -526,6 +542,8 @@ def main():
         return 0
     if args.stage and (not args.edit_file or args.plan):
         parser.error("--stage richiede un turno con --edit-file")
+    if args.read_reserve and (not args.max_tokens or not (args.edit_file or args.reference)):
+        parser.error("--read-reserve richiede --max-tokens e file autorizzati")
     if args.max_test_runs and not args.test_file:
         parser.error("--max-test-runs richiede --test-file")
     if args.check == bool(args.prompt):
@@ -587,7 +605,8 @@ def main():
         budget = Budget(initial, fraction)
         guard = Guard(budget, max_tokens=args.max_tokens, max_seconds=args.max_seconds,
                       max_tool_calls=args.max_tool_calls, stale_seconds=args.stale_seconds,
-                      reserve_5h=args.reserve_5h, reserve_week=args.reserve_week, effort=args.effort)
+                      reserve_5h=args.reserve_5h, reserve_week=args.reserve_week, effort=args.effort,
+                      read_reserve=args.read_reserve)
         display(budget, "check" if args.check or args.plan else "start")
         if budget.update(initial, time.time()):
             raise ValueError("No remaining quota")
@@ -623,7 +642,7 @@ def main():
             report("Nessuna modifica proposta")
             result = 2
         if args.test_file and focused.test_result != 0:
-            report("Test finale mancante o fallito")
+            report("Test finale non eseguito" if not focused.test_runs else "Test finale mancante o fallito")
             result = 2
         if focused:
             focused.verify_workspace()

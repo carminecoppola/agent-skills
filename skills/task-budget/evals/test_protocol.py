@@ -83,3 +83,30 @@ class ProtocolTests(unittest.TestCase):
         tools.run("replace_block", {"old": "old", "new": "new"})
         self.assertEqual(tools.run("read_files", {}), "--- policy.py\nnew\r\n")
         self.assertIn("Unchanged", tools.run("read_files", {}))
+
+    def test_preventive_read_gate(self):
+        from guard import Guard
+        for reserve, permitted in ((1974, False), (719, True)):
+            for reversed_order in (True, False):
+                with self.subTest(reserve=reserve, reversed_order=reversed_order):
+                    client = client_with("")
+                    client.focused = Mock()
+                    client.focused.run.return_value = "sensitive file data"
+                    client.messages = queue.Queue()
+                    call = {"method": "item/tool/call", "id": 9, "params": {
+                        "threadId": "t", "turnId": "a", "callId": "read", "tool": "read_files", "arguments": {}}}
+                    usage = {"method": "thread/tokenUsage/updated", "params": {
+                        "threadId": "t", "turnId": "a", "tokenUsage": {
+                            "total": {"totalTokens": 281, "inputTokens": 267, "outputTokens": 14}}}}
+                    client.messages.put({"id": 1, "result": {"turn": {"id": "a"}}})
+                    for event in ([usage, call] if reversed_order else [call, usage]):
+                        client.messages.put(event)
+                    client.messages.put({"method": "turn/completed", "params": {
+                        "threadId": "t", "turn": {"id": "a", "status": "completed" if permitted else "interrupted"}}})
+                    budget = Budget(snapshot(20, 40), 5)
+                    guard = Guard(budget, max_tokens=1000, read_reserve=reserve)
+                    run_turn(client, "t", budget, "review", guard=guard)
+                    sent = client.process.stdin.getvalue()
+                    self.assertEqual("sensitive file data" in sent, permitted)
+                    self.assertEqual(sent.count("turn/interrupt"), int(not permitted))
+                    self.assertEqual(guard.reason, None if permitted else "preventive")

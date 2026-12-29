@@ -6,9 +6,10 @@ from policy import percent
 
 class Guard:
     def __init__(self, budget, *, max_tokens=None, max_seconds=None, max_tool_calls=None,
-                 stale_seconds=30, reserve_5h=None, reserve_week=None, effort="low"):
+                 stale_seconds=30, reserve_5h=None, reserve_week=None, effort="low", read_reserve=None):
         self.budget = budget
         self.max_tokens = max_tokens
+        self.read_reserve = read_reserve
         self.max_seconds = max_seconds
         self.max_tool_calls = max_tool_calls
         self.stale_seconds = stale_seconds
@@ -67,6 +68,13 @@ class Guard:
             self.stop("tokens")
         return self.reason
 
+    def allow_read(self):
+        if self.tokens is None:
+            self.stop("telemetry")
+        elif self.tokens + self.read_reserve > self.max_tokens:
+            self.stop("preventive")
+        return not self.check()
+
     def admit(self):
         if self.max_tool_calls and self.calls >= self.max_tool_calls:
             return self.stop("tools")
@@ -74,6 +82,6 @@ class Guard:
         return self.check()
 
     def config(self):
-        return {"max_tokens": self.max_tokens, "max_seconds": self.max_seconds,
+        return {"max_tokens": self.max_tokens, "read_reserve": self.read_reserve, "max_seconds": self.max_seconds,
                 "max_tool_calls": self.max_tool_calls, "stale_seconds": self.stale_seconds,
                 "effort": self.effort, "targets": {k: str(v) for k, v in self.budget.targets.items()}}
