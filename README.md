@@ -6,13 +6,15 @@ Use `$task-budget` for guidance in a chat. For automatic intervention, the optio
 
 ## Try it offline
 
-From a checkout, with Python 3.10+, Git and no credentials required.
+From a checkout, use Git and Python 3.10+ on Linux or Python 3.13+ on macOS. The POSIX benchmark watchdog needs waitid. The controller itself requires Python 3.10+. The offline checks require no credentials.
 
 ```sh
 python3 -B skills/task-budget/evals/demo.py
 python3 -B skills/task-budget/scripts/budget.py --preflight --adaptive text "Check a calculation"
-python3 -B -m unittest discover -s skills/task-budget/evals
+./scripts/check.sh
 ```
+
+The check script runs the watchdog first, then the offline suite, evidence checks, demo and a temporary installation. It scans for common private data patterns and validates frozen evidence hashes. On macOS run it in a normal terminal that allows sandbox-exec. For a separate, read-only check of the current commit's GitHub Actions matrix, use `./scripts/check.sh --ci` with an authenticated GitHub CLI. A pending, missing or failed matrix returns a nonzero exit code.
 
 The demo uses a synthetic server and temporary files. It shows a diff, applies it, rolls it back and blocks application at a token threshold. See the [installation and usage guide](skills/task-budget/README.md) for a project-local installation, quota checks, staged edits and recovery.
 

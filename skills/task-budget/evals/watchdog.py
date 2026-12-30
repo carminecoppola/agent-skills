@@ -1,4 +1,5 @@
 """POSIX benchmark infrastructure. Preflight starts no processes or model turns."""
+import errno
 import os
 import signal
 import stat
@@ -29,33 +30,49 @@ def separate(work, logs):
 def present(group):
     try:
         os.killpg(group, 0)
-    except ProcessLookupError:
+    except OSError as error:
+        if error.errno == errno.ESRCH:
+            return False
+        raise
+    return True
+
+
+def signal_owned_group(proc, sig):
+    # This supervisor is the sole waiter. Keep the child waitable until the
+    # last signal, so its PID cannot be recycled between validation and killpg.
+    if proc.returncode is not None:
+        raise RuntimeError("Leader already reaped")
+    if os.waitid(os.P_PID, proc.pid, os.WEXITED | os.WNOHANG | os.WNOWAIT) is not None:
+        return False
+    try:
+        if os.getpgid(proc.pid) != proc.pid:
+            raise RuntimeError("Leader no longer owns the original group")
+        os.killpg(proc.pid, sig)
+    except OSError as error:
+        if error.errno != errno.ESRCH:
+            raise
+        # The leader can exit between the ownership check and the signal.
         return False
     return True
 
 
-def cleanup(proc):
-    proc.poll()
-    if not present(proc.pid):
-        proc.wait(timeout=2)
-        return False
-    for sig in (signal.SIGTERM, signal.SIGKILL):
-        try:
-            os.killpg(proc.pid, sig)
-        except ProcessLookupError:
-            break
-        deadline = time.monotonic() + 1
-        while time.monotonic() < deadline:
-            proc.poll()
-            if not present(proc.pid):
+def cleanup(proc, timed_out):
+    if timed_out:
+        for sig in (signal.SIGTERM, signal.SIGKILL):
+            if not signal_owned_group(proc, sig):
                 break
-            time.sleep(0.01)
-        if not present(proc.pid):
-            break
-    proc.wait(timeout=2)
+            try:
+                proc.wait(timeout=1)
+                break
+            except subprocess.TimeoutExpired:
+                continue
+        if proc.returncode is None:
+            proc.wait(timeout=2)
+    # Once reaped, the numeric PGID is only safe for an observation. A
+    # surviving or reused group is ambiguous and must never be signalled.
     if present(proc.pid):
-        raise RuntimeError("Process group still present")
-    return True
+        raise RuntimeError("Process group still present after leader exit")
+    return timed_out
 
 
 def supervise(command, work, logs, seconds=120):
@@ -66,6 +83,8 @@ def supervise(command, work, logs, seconds=120):
     private(logs)
     if not 0 < seconds <= 120:
         raise ValueError("Invalid deadline")
+    if not hasattr(os, "waitid") or signal.getsignal(signal.SIGCHLD) != signal.SIG_DFL:
+        raise RuntimeError("Cannot verify exclusive child ownership")
     paths = [logs / name for name in ("stdout", "stderr")]
     for path in paths:
         private(path, False)
@@ -87,11 +106,19 @@ def supervise(command, work, logs, seconds=120):
             timed_out = True
         finally:
             try:
-                remaining = cleanup(proc)
-            except OSError:
-                proc.kill()
-                proc.wait(timeout=2)
-                raise
+                remaining = cleanup(proc, timed_out)
+            except (OSError, RuntimeError, subprocess.TimeoutExpired) as error:
+                # Keep the original streams intact. Never fall back to a
+                # bare PID after losing ownership or permission evidence.
+                reason = errno.errorcode.get(getattr(error, "errno", None), type(error).__name__)
+                message = f"Cleanup unconfirmed for group {proc.pid}: {reason}: {error}"
+                try:
+                    with (logs / "cleanup-error.txt").open("x") as report:
+                        os.fchmod(report.fileno(), 0o600)
+                        report.write(message + "\n")
+                except OSError as log_error:
+                    raise RuntimeError(f"{message}; cannot record cleanup: {log_error}") from error
+                raise RuntimeError(message) from error
         return {"elapsed_ms": round(1000 * (time.monotonic() - started)),
                 "exit_code": proc.returncode, "timeout": timed_out,
                 "cleanup_required": remaining}
