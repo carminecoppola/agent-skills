@@ -1,0 +1,15 @@
+--- a/app.py
++++ b/app.py
+@@ -1,5 +1,10 @@
+-def key(s):
++def normalize(s):
+     return s.strip().lower()
+ 
++
++def key(s):
++    return normalize(s)
++
++
+ def label(s):
+-    return '[' + s.strip().lower() + ']'
++    return '[' + normalize(s) + ']'

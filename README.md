@@ -1,12 +1,12 @@
 # Agent Skills
 
-**Budget-Aware Agent Execution for Codex.** A small repair can repeatedly send a large workspace context to a model. Account quota can also change while a task is running. [task-budget](skills/task-budget/README.md) restricts inputs and tools, watches observed limits and preserves a recovery point for review.
+**Budget-Aware Agent Execution for Codex · experimental v0.2.0.** A small repair can repeatedly send a large workspace context to a model. Account quota can also change while a task is running. [task-budget](skills/task-budget/README.md) restricts inputs and tools, watches observed limits and preserves a recovery point for review.
 
 Use `$task-budget` for guidance in a chat. For automatic intervention, the optional Python controller manages its own Codex App Server session. It can ask Codex to interrupt a turn, skip follow-ups and hold a proposed patch for review. Usage dashboards help plan work. This controller acts on events during the managed session.
 
 ## Try it offline
 
-From a checkout, with Python 3.10+ and no credentials required.
+From a checkout, with Python 3.10+, Git and no credentials required.
 
 ```sh
 python3 -B skills/task-budget/evals/demo.py
@@ -15,6 +15,21 @@ python3 -B -m unittest discover -s skills/task-budget/evals
 ```
 
 The demo uses a synthetic server and temporary files. It shows a diff, applies it, rolls it back and blocks application at a token threshold. See the [installation and usage guide](skills/task-budget/README.md) for a project-local installation, quota checks, staged edits and recovery.
+
+## Install and start
+
+Use a reviewed checkout. From a project root on macOS or Linux, set `source_dir` to the checkout path. The destination must be new.
+
+```sh
+source_dir=/path/to/agent-skills
+mkdir -p .agents/skills
+mkdir .agents/skills/task-budget && \
+  cp -R "$source_dir/skills/task-budget/." .agents/skills/task-budget/ && \
+  cp "$source_dir/LICENSE" .agents/skills/task-budget/
+python3 -B .agents/skills/task-budget/scripts/budget.py --preflight --adaptive text "Check a calculation"
+```
+
+Open a new Codex chat and ask `$task-budget Review this function using 5% of my remaining quota` for advisory guidance. For a managed run, start with the [controller quickstart](skills/task-budget/README.md#quickstart). The live controller requires a signed-in CLI and a compatible App Server. A 5% budget with 20% of a window already used sets a threshold of 24% used. A second window can stop the run earlier.
 
 ## Measured results
 
@@ -27,6 +42,8 @@ Two historical comparisons on macOS, Codex CLI 0.180.0-alpha.5.1, gpt-6.2-sol, l
 
 The first comparison also changed when tests ran. Neither comparison establishes typical savings or a corresponding reduction in plan quota. All four historical runs finished without an observed crossing. The [schema 2 smoke test](skills/task-budget/evals/runs/smoke-1bed670/README.md) repeated the decimal repair with the updated controller. Both solutions passed independent verification. Focused used 8,642 total tokens versus 54,969 for workspace (84.28% fewer). Input minus cached input fell from 4,422 to 2,420 (45.27% fewer). Neither session crossed a threshold.
 
+The [refactor pair](skills/task-budget/evals/runs/refactor-385ee07/README.md) at controller 385ee07 used 50,258 Workspace tokens and 1,552 Focused tokens. Both passed independent verification. Gross total fell 96.91% and uncached input fell 51.89%. Each mode ran once. The two native CLI attempts are separate failed verifications. [N at d279e7a](skills/task-budget/evals/runs/native-d279e7a/README.md) used the wrong helper name and generated an extra bytecode file. [N at 2d850e5](skills/task-budget/evals/runs/native-2d850e5/README.md) used the right name but excluded it from wildcard imports. The watchdog then blocked A before launch. Neither block yielded a native comparison.
+
 Two separate live runs used a 1,000-token threshold.
 
 - [Focused editing](skills/task-budget/evals/runs/stop-9104de5/README.md) reported 281 tokens, then 2,255. Codex confirmed interruption after the controller observed an excess of 1,255 tokens. The task was incomplete and no test ran.
@@ -34,12 +51,16 @@ Two separate live runs used a 1,000-token threshold.
 
 ```sh
 python3 -B skills/task-budget/evals/analyze.py --historical
+python3 -B skills/task-budget/evals/compare.py skills/task-budget/evals/runs/smoke-1bed670/A skills/task-budget/evals/runs/smoke-1bed670/C
+python3 -B -m unittest discover -s skills/task-budget/evals -p test_refactor_evidence.py -v
 python3 -B skills/task-budget/evals/bench.py --seed 42 --repeats 1
 ```
 
-The second command prints a schedule only. Read the [protocol](skills/task-budget/evals/PROTOCOL.md) before any live experiment.
+The first two commands replay public measurements and recorded verdicts. The third uses Git to apply four reviewed patches to temporary copies and checks two successes and two expected failures. The last command prints a schedule only. See [evidence and privacy](skills/task-budget/evals/README.md#public-evidence-and-replay). Read the [protocol](skills/task-budget/evals/PROTOCOL.md) before any live experiment.
 
 ## Limits and contributions
+
+The [main CI matrix](https://github.com/carminecoppola/agent-skills/actions/runs/52637270642) covers the merged controller on macOS, Ubuntu and Windows. The experimental benchmark watchdog requires POSIX. Live results come from specific macOS configurations. See the [release proposal](RELEASE.md) for the candidate checks and [external validation plan](RELEASE.md#external-validation).
 
 Account readings are rounded and shared. Token events can arrive late. Interruptions are best effort and overshoot is possible. Focused Python tests require macOS sandbox-exec and trusted inputs. See the [architecture and compatibility notes](skills/task-budget/ARCHITECTURE.md), [baseline](skills/task-budget/evals/BASELINE.md) and [public evidence](skills/task-budget/evals/RESEARCH.md).
 

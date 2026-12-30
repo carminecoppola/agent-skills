@@ -43,7 +43,8 @@ flowchart TD
 | Historical controller | Live pilots on macOS, Codex CLI 0.180.0-alpha.5.1 |
 | Current controller | 74 local offline tests on macOS, Python 3.13.3 and 3.14.8. The synthetic server exercised the real macOS runner, application and rollback. See [live interruption](evals/runs/stop-9104de5/README.md) and [isolated repair](evals/runs/threshold-0f320e9/README.md) for earlier revisions. |
 | Focused tests | macOS sandbox-exec only. Local synthetic process cancellation and bounded output checked. Requires trusted test code. The profile restricts networking, writes and selected paths. It is not a general untrusted-code sandbox. |
-| Hosted CI | The [PR checks](https://github.com/carminecoppola/agent-skills/pull/2/checks) cover Ubuntu 3.10 and 3.13, Windows 3.13 and macOS 3.13. The [previous run](https://github.com/carminecoppola/agent-skills/actions/runs/52570868601) passed all four jobs on a65ff37. |
+| Hosted CI | The [PR checks](https://github.com/carminecoppola/agent-skills/pull/2/checks) cover Ubuntu 3.10 and 3.13, Windows 3.13 and macOS 3.13. The [merged controller](https://github.com/carminecoppola/agent-skills/actions/runs/52637270642) passed all four jobs on 2be4010. This evidence predates the candidate evaluation changes. |
+| Benchmark watchdog | POSIX process groups. Offline test coverage on macOS. Separate from controller execution. |
 | Other Codex releases | Experimental APIs may change. Run --doctor and validate startup with --plan. |
 | Agensi | [Setup guide](https://www.agensi.io/learn/installation) covers local skills and MCP. Local scripts require Python, filesystem access, subprocesses, a signed-in CLI and intact relative paths. MCP delivery alone does not establish those capabilities. Verify packaging and Apache-2.0 distribution terms before listing. No integration test or marketplace publication. |
 

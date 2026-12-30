@@ -20,6 +20,24 @@ def run(arm, total, verified=True, **changes):
 
 
 class CompareTests(unittest.TestCase):
+    def test_redacted_quota_preserves_verdict_without_exposing_readings(self):
+        trace = {"schema": 2, "planned": 1, "verified": True, "budget": "5",
+                 "quota_redacted": {"timing": "unreached", "final_read": True},
+                 "limits": {"max_tokens": 100},
+                 "events": [{"kind": "baseline"}, {"kind": "tokens", "tokens": 80},
+                            {"kind": "read"}, {"kind": "finish", "turn": 1, "status": "completed"}]}
+        result = evaluate(trace)
+        self.assertTrue(result["success"])
+        self.assertTrue(result["quota_redacted"])
+        self.assertIsNone(result["initial"])
+        self.assertIsNone(result["last_observed"])
+        self.assertEqual(result["excess_pp"], {})
+        for bad in ({"events": trace["events"][:2] + trace["events"][3:]},
+                    {"quota_redacted": {}}, {"limits": {"targets": {}}},
+                    {"events": [{"kind": "baseline", "used": {}}] + trace["events"][1:]}):
+            with self.assertRaises(ValueError):
+                evaluate({**trace, **bad})
+
     def test_pair_only_when_correct(self):
         report = compare([run("A", 80), run("C", 40), run("D", 20, False)])
         self.assertEqual(report["paired_vs_A"][0]["saving_pct"], 50)

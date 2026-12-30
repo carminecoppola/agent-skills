@@ -8,11 +8,22 @@ import subprocess
 import sys
 import tempfile
 import time
+from dataclasses import replace
 from pathlib import Path
 
 from corpus import CASES
 
 ROOT = Path(__file__).resolve().parents[1]
+
+# Keep the historical case and the randomized corpus intact.
+RUN_CASES = {
+    **CASES,
+    "refactor-v2": replace(
+        CASES["refactor"],
+        prompt="Extract a shared normalize helper in app.py and preserve public behavior. "
+               "The helper must be named exactly normalize. Run check.py and summarize briefly.",
+    ),
+}
 
 
 def schedule(repeats, seed):
@@ -88,7 +99,7 @@ def execute(args):
     folder = args.folder.resolve()
     folder.mkdir(mode=0o700)
     work = folder / "work"
-    case = CASES[args.case]
+    case = RUN_CASES[args.case]
     prepare(case, work)
     cmd = command(case, args.arm, folder, args.model, args.max_tokens)
     if args.read_reserve:
@@ -119,7 +130,7 @@ def main():
     parser.add_argument("--seed", type=int, default=42)
     parser.add_argument("--live", action="store_true", help="Consume real Codex quota for ONE run")
     parser.add_argument("--verify-reviewed", action="store_true", help="Execute reviewed code offline")
-    parser.add_argument("--case", choices=CASES)
+    parser.add_argument("--case", choices=RUN_CASES)
     parser.add_argument("--arm", choices=list("ABCD"))
     parser.add_argument("--folder", type=Path)
     parser.add_argument("--model")
@@ -138,7 +149,7 @@ def main():
         meta = json.loads(path.read_text())
         if "verified" in meta:
             parser.error("Verification already recorded")
-        case = CASES[meta["case"]]
+        case = RUN_CASES[meta["case"]]
         if meta["oracle_sha256"] != hash_text(case.oracle):
             parser.error("Oracle changed")
         meta["verified"] = verify(case, args.folder / "work")

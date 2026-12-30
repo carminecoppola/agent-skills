@@ -1,0 +1,169 @@
+{
+  "schema": 2,
+  "model": "gpt-6.2-sol",
+  "mode": "write",
+  "budget": "5",
+  "planned": 1,
+  "events": [
+    {
+      "ms": 0,
+      "turn": 0,
+      "kind": "baseline"
+    },
+    {
+      "ms": 1,
+      "turn": 1,
+      "kind": "start"
+    },
+    {
+      "ms": 3457,
+      "turn": 1,
+      "kind": "tool",
+      "tool": "workspace"
+    },
+    {
+      "ms": 3462,
+      "turn": 1,
+      "kind": "tool",
+      "tool": "workspace"
+    },
+    {
+      "ms": 3464,
+      "turn": 1,
+      "kind": "tool",
+      "tool": "workspace"
+    },
+    {
+      "ms": 3465,
+      "turn": 1,
+      "kind": "tokens",
+      "tokens": 12309,
+      "input": 12223,
+      "output": 86,
+      "cached": 9856,
+      "cache_write": 0,
+      "reasoning": 0,
+      "context_window": 475000
+    },
+    {
+      "ms": 3465,
+      "turn": 1,
+      "kind": "quota",
+      "windows": [
+        "primary",
+        "secondary"
+      ]
+    },
+    {
+      "ms": 7702,
+      "turn": 1,
+      "kind": "tool",
+      "tool": "workspace"
+    },
+    {
+      "ms": 7772,
+      "turn": 1,
+      "kind": "tokens",
+      "tokens": 26452,
+      "input": 26190,
+      "output": 262,
+      "cached": 22076,
+      "cache_write": 0,
+      "reasoning": 0,
+      "context_window": 475000
+    },
+    {
+      "ms": 7772,
+      "turn": 1,
+      "kind": "quota",
+      "windows": [
+        "primary",
+        "secondary"
+      ]
+    },
+    {
+      "ms": 9059,
+      "turn": 1,
+      "kind": "tool",
+      "tool": "workspace"
+    },
+    {
+      "ms": 9060,
+      "turn": 1,
+      "kind": "tokens",
+      "tokens": 40645,
+      "input": 40357,
+      "output": 288,
+      "cached": 36040,
+      "cache_write": 0,
+      "reasoning": 0,
+      "context_window": 475000
+    },
+    {
+      "ms": 9061,
+      "turn": 1,
+      "kind": "quota",
+      "windows": [
+        "primary",
+        "secondary"
+      ]
+    },
+    {
+      "ms": 10843,
+      "turn": 1,
+      "kind": "tokens",
+      "tokens": 54969,
+      "input": 54626,
+      "output": 343,
+      "cached": 50204,
+      "cache_write": 0,
+      "reasoning": 0,
+      "context_window": 475000
+    },
+    {
+      "ms": 10844,
+      "turn": 1,
+      "kind": "quota",
+      "windows": [
+        "primary",
+        "secondary"
+      ]
+    },
+    {
+      "ms": 11079,
+      "turn": 1,
+      "kind": "end",
+      "status": "completed",
+      "cause": null
+    },
+    {
+      "ms": 11633,
+      "turn": 1,
+      "kind": "read"
+    },
+    {
+      "ms": 11637,
+      "turn": 1,
+      "kind": "finish",
+      "status": "completed",
+      "tokens": 54969,
+      "cause": null,
+      "exit_code": 0
+    }
+  ],
+  "limits": {
+    "max_tokens": 70000,
+    "max_seconds": 120,
+    "max_tool_calls": null,
+    "stale_seconds": 30,
+    "effort": "low",
+    "staged": false,
+    "max_test_runs": null
+  },
+  "adaptive": false,
+  "preflight_ns": 1000,
+  "quota_redacted": {
+    "timing": "unreached",
+    "final_read": true
+  }
+}
