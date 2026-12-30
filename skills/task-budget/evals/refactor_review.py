@@ -3,7 +3,6 @@ import ast
 import hashlib
 import importlib.util
 import os
-import py_compile
 import stat
 import subprocess
 import sys
@@ -55,11 +54,17 @@ def scope(work, *, observed_test=False):
         source.write_bytes(app.read_bytes())
         timestamp = app.stat().st_mtime_ns
         os.utime(source, ns=(timestamp, timestamp))
-        reference = py_compile.compile(str(source), dfile=str(app.resolve()), optimize=0,
-                                       invalidation_mode=py_compile.PycInvalidationMode.TIMESTAMP,
-                                       doraise=True)
+        # On CPython 3.10, prior imports can change marshal reference sharing.
+        # Compile in a fresh interpreter, without importing the submitted module.
+        reference = Path(tmp) / "reference.pyc"
+        subprocess.run([sys.executable, "-I", "-B", "-c",
+                        "import py_compile, sys; "
+                        "py_compile.compile(sys.argv[1], cfile=sys.argv[2], dfile=sys.argv[3], "
+                        "optimize=0, invalidation_mode=py_compile.PycInvalidationMode.TIMESTAMP, "
+                        "doraise=True)", str(source), str(reference), str(app.resolve())],
+                       cwd=tmp, check=True, timeout=10)
         actual = expected.read_bytes()
-        if actual != Path(reference).read_bytes():
+        if actual != reference.read_bytes():
             raise ValueError("Bytecode does not match the reviewed source")
     return {"path": str(expected.relative_to(work)), "sha256": hashlib.sha256(actual).hexdigest()}
 
