@@ -10,11 +10,12 @@ The generated [patch](repair.patch) scales precision with the decimal exponent. 
 
 ## Offline replay
 
-From the skill directory at 0f320e9, use a fresh directory. Set `run` to an absolute path to this experiment folder from the research branch.
+From the candidate skill directory in a Git checkout with the historical commit available, use a fresh directory. The source is extracted from 0f320e9 without changing the current checkout.
 
 ```sh
+run="$PWD/evals/runs/threshold-0f320e9"
 mkdir ../threshold-replay
-cp scripts/policy.py ../threshold-replay/
+git show 0f320e9:skills/task-budget/scripts/policy.py > ../threshold-replay/policy.py
 cp "$run/check.py" ../threshold-replay/
 python3 -B ../threshold-replay/check.py
 git -C ../threshold-replay apply --no-index "$run/repair.patch"

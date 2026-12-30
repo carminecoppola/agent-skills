@@ -78,6 +78,8 @@ The eleven public measurement files are projections of the original schema 1 and
 
 ## Reproduce
 
+Run the [native and managed refactor checks](runs/native-2d850e5/README.md) for patch-level correctness. The [decimal smoke](runs/smoke-1bed670/README.md) replays the reported arithmetic and original verification outcomes. The [repair patch](runs/repair-a81ecfb/README.md) and [threshold patch](runs/threshold-0f320e9/README.md) have separate disposable replay procedures. The [interruption](runs/stop-9104de5/README.md) and [withheld read](runs/preventive-5f0ffae/README.md) are incomplete tasks. The [diagnosis](runs/diagnosis-d48c4ca/README.md) has a manual rubric.
+
 From the skill directory, recompute the published result offline.
 
 ```sh

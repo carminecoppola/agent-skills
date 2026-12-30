@@ -4,27 +4,40 @@ Use the skill in a regular Codex chat for concise, budget-aware work. Run the op
 
 ## Install
 
-From a project root, copy the skill from a reviewed checkout. Use a new destination and copy the scripts together with the manifest. The collection license is [Apache 2.0](https://github.com/carminecoppola/agent-skills/blob/main/LICENSE).
+Use Python 3.10+ and a reviewed checkout. Run the offline demo with `python3 -B skills/task-budget/evals/demo.py` from the collection before installing. The following project-local copy includes the [Apache 2.0 license](https://github.com/carminecoppola/agent-skills/blob/main/LICENSE). From the target project root, substitute the absolute checkout path. Stop if the destination already exists.
 
 ```sh
+source_dir=/path/to/agent-skills
 mkdir -p .agents/skills
-cp -R /path/to/agent-skills/skills/task-budget .agents/skills/
-cp /path/to/agent-skills/LICENSE .agents/skills/task-budget/
-python3 .agents/skills/task-budget/scripts/budget.py --doctor
+mkdir .agents/skills/task-budget && \
+  cp -R "$source_dir/skills/task-budget/." .agents/skills/task-budget/ && \
+  cp "$source_dir/LICENSE" .agents/skills/task-budget/
 ```
 
-Open a new Codex chat and invoke `$task-budget` with your task and a percentage of the remaining plan quota. To update, move the old copy outside the skill search path and install a reviewed revision. To uninstall, move the copied folder out of `.agents/skills/`. Keep local recovery files outside the installation. For a minimal installation, include SKILL.md, README.md, ARCHITECTURE.md, scripts/ and the license. The evals directory is optional.
+For a minimal installation keep SKILL.md, README.md, ARCHITECTURE.md, scripts/ and LICENSE. The evals directory contains the optional research suite. Open a new Codex chat and invoke `$task-budget` with the task and budget. For updates, move the old copy outside all skill search paths, then install the reviewed replacement. To uninstall, move the directory out of `.agents/skills/` and open a new chat. Keep checkpoints and proposals separate.
 
-The controller requires Python 3.10+ and a signed-in Codex CLI with the App Server quota interface. Historical live tests used macOS with Codex CLI 0.180.0-alpha.5.1. The updated controller has offline validation. From the target project root:
+## Quickstart
+
+From the target project root, run the local preflight. It requires no account. The optional doctor reads the locally installed CLI bindings without a session. A missing CLI or incompatible schema requires review before continuing.
 
 ```sh
-python3 .agents/skills/task-budget/scripts/budget.py --check
-python3 .agents/skills/task-budget/scripts/budget.py --percent 5 "Review the latest change for regressions"
-python3 .agents/skills/task-budget/scripts/budget.py --isolated --percent 10 "Check this calculation: 5% of the remaining quota when 20% is used"
-python3 .agents/skills/task-budget/scripts/budget.py --isolated --percent 5 "Review this function: def percent(x): return float(x)" --follow-up "Suggest two regression tests" --follow-up "Propose a fix"
+python3 -B .agents/skills/task-budget/scripts/budget.py --preflight --adaptive text "Check a calculation"
+python3 -B .agents/skills/task-budget/scripts/budget.py --doctor
 ```
 
-The first command reads quota without a model turn. The second runs a read-only review with plugins, apps, web search and delegation disabled in that session. The isolated mode uses only supplied text with brief instructions and no tools. The controller starts a fresh ephemeral thread. It cannot interrupt the chat that launched it.
+For the next steps use a signed-in Codex CLI supporting App Server quota reads. Historical live tests used macOS with CLI 0.180.0-alpha.5.1. The check reads quota. The plan opens a thread and checks runtime compatibility. Both omit the model turn.
+
+```sh
+python3 -B .agents/skills/task-budget/scripts/budget.py --check
+python3 -B .agents/skills/task-budget/scripts/budget.py --plan --percent 5 "Review the latest change for regressions"
+```
+
+**The next commands consume quota.** Choose one. The first uses read-only workspace access. The second uses supplied text only and no tools. The controller starts a fresh ephemeral thread. It cannot interrupt the chat that launched it.
+
+```sh
+python3 -B .agents/skills/task-budget/scripts/budget.py --percent 5 "Review the latest change for regressions"
+python3 -B .agents/skills/task-budget/scripts/budget.py --isolated --percent 5 "Review this function: def percent(x): return float(x)" --follow-up "Suggest two regression tests" --follow-up "Propose a fix"
+```
 
 Repeat `--follow-up` for additional messages in the same thread. The controller checks the quota after each turn and skips remaining messages after a threshold, interruption or failure. Each summary uses the original quota baseline and cumulative thread token counts.
 
@@ -129,7 +142,7 @@ See the [public experiment](evals/README.md) for the verified workspace repair, 
 
 A three-turn isolated development review used 883 total tokens (661 input, 222 output). The active 5% budget was not reached. The 10% comparison used the same readings. Offline tests exercise interruption and skipped follow-ups at both percentages. The one-point excess in the interruption tests is synthetic.
 
-Run the offline checks from the collection root:
+Run the offline checks from the collection root with Git installed. The [research guide](evals/README.md) explains the redacted measurements and historical replay.
 
 ```sh
 python3 -B -m unittest discover -s skills/task-budget/evals
