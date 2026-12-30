@@ -1,0 +1,195 @@
+{
+  "schema": 2,
+  "model": "gpt-6.2-sol",
+  "mode": "focused-test",
+  "budget": "5",
+  "planned": 1,
+  "events": [
+    {
+      "ms": 0,
+      "turn": 0,
+      "kind": "baseline"
+    },
+    {
+      "ms": 2,
+      "turn": 1,
+      "kind": "start"
+    },
+    {
+      "ms": 2244,
+      "turn": 1,
+      "kind": "tool",
+      "tool": "read_files"
+    },
+    {
+      "ms": 2246,
+      "turn": 1,
+      "kind": "tokens",
+      "tokens": 281,
+      "input": 267,
+      "output": 14,
+      "cached": 0,
+      "cache_write": 0,
+      "reasoning": 0,
+      "context_window": 475000
+    },
+    {
+      "ms": 2247,
+      "turn": 1,
+      "kind": "quota",
+      "windows": [
+        "primary",
+        "secondary"
+      ]
+    },
+    {
+      "ms": 3815,
+      "turn": 1,
+      "kind": "tool",
+      "tool": "replace_block"
+    },
+    {
+      "ms": 3825,
+      "turn": 1,
+      "kind": "tokens",
+      "tokens": 2249,
+      "input": 2180,
+      "output": 69,
+      "cached": 0,
+      "cache_write": 0,
+      "reasoning": 0,
+      "context_window": 475000
+    },
+    {
+      "ms": 3826,
+      "turn": 1,
+      "kind": "quota",
+      "windows": [
+        "primary",
+        "secondary"
+      ]
+    },
+    {
+      "ms": 6842,
+      "turn": 1,
+      "kind": "tool",
+      "tool": "replace_block"
+    },
+    {
+      "ms": 6858,
+      "turn": 1,
+      "kind": "tokens",
+      "tokens": 4332,
+      "input": 4162,
+      "output": 170,
+      "cached": 1910,
+      "cache_write": 0,
+      "reasoning": 0,
+      "context_window": 475000
+    },
+    {
+      "ms": 6859,
+      "turn": 1,
+      "kind": "quota",
+      "windows": [
+        "primary",
+        "secondary"
+      ]
+    },
+    {
+      "ms": 7643,
+      "turn": 1,
+      "kind": "tool",
+      "tool": "run_tests"
+    },
+    {
+      "ms": 7644,
+      "turn": 1,
+      "kind": "test_start"
+    },
+    {
+      "ms": 7754,
+      "turn": 1,
+      "kind": "test",
+      "exit_code": 0
+    },
+    {
+      "ms": 7756,
+      "turn": 1,
+      "kind": "tokens",
+      "tokens": 6443,
+      "input": 6259,
+      "output": 184,
+      "cached": 3889,
+      "cache_write": 0,
+      "reasoning": 0,
+      "context_window": 475000
+    },
+    {
+      "ms": 7756,
+      "turn": 1,
+      "kind": "quota",
+      "windows": [
+        "primary",
+        "secondary"
+      ]
+    },
+    {
+      "ms": 9461,
+      "turn": 1,
+      "kind": "tokens",
+      "tokens": 8642,
+      "input": 8403,
+      "output": 239,
+      "cached": 5983,
+      "cache_write": 0,
+      "reasoning": 0,
+      "context_window": 475000
+    },
+    {
+      "ms": 9461,
+      "turn": 1,
+      "kind": "quota",
+      "windows": [
+        "primary",
+        "secondary"
+      ]
+    },
+    {
+      "ms": 9462,
+      "turn": 1,
+      "kind": "end",
+      "status": "completed",
+      "cause": null
+    },
+    {
+      "ms": 10208,
+      "turn": 1,
+      "kind": "read"
+    },
+    {
+      "ms": 10210,
+      "turn": 1,
+      "kind": "finish",
+      "status": "completed",
+      "tokens": 8642,
+      "cause": null,
+      "exit_code": 0
+    }
+  ],
+  "limits": {
+    "max_tokens": 70000,
+    "max_seconds": 120,
+    "max_tool_calls": null,
+    "stale_seconds": 30,
+    "effort": "low",
+    "staged": false,
+    "max_test_runs": 2
+  },
+  "adaptive": false,
+  "preflight_ns": 169750,
+  "quota_redacted": {
+    "timing": "unreached",
+    "final_read": true
+  }
+}

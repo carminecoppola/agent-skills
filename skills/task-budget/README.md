@@ -127,7 +127,7 @@ Exit code 0 means the turn completed below the observed thresholds and any requi
 
 See the [public experiment](evals/README.md) for the verified workspace repair, the timing trace and the procedure for reproducing the results.
 
-A three-turn isolated development review used 883 total tokens (661 input, 222 output). The displayed account usage remained at 34% for five hours and 5% for seven days. The active 5% budget was not reached. The 10% comparison used the same readings. Offline tests exercise interruption and skipped follow-ups at both percentages. The one-point excess in the interruption tests is synthetic.
+A three-turn isolated development review used 883 total tokens (661 input, 222 output). The active 5% budget was not reached. The 10% comparison used the same readings. Offline tests exercise interruption and skipped follow-ups at both percentages. The one-point excess in the interruption tests is synthetic.
 
 Run the offline checks from the collection root:
 

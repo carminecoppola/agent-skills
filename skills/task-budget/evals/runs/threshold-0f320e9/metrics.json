@@ -8,11 +8,7 @@
     {
       "ms": 0,
       "turn": 0,
-      "kind": "baseline",
-      "used": {
-        "primary": "11",
-        "secondary": "21"
-      }
+      "kind": "baseline"
     },
     {
       "ms": 3,
@@ -38,11 +34,7 @@
       "windows": [
         "primary",
         "secondary"
-      ],
-      "used": {
-        "primary": "11",
-        "secondary": "21"
-      }
+      ]
     },
     {
       "ms": 5766,
@@ -54,11 +46,7 @@
     {
       "ms": 6301,
       "turn": 1,
-      "kind": "read",
-      "used": {
-        "primary": "11",
-        "secondary": "21"
-      }
+      "kind": "read"
     },
     {
       "ms": 6310,
@@ -88,14 +76,14 @@
     "max_tool_calls": null,
     "stale_seconds": 30,
     "effort": "low",
-    "targets": {
-      "primary": "15.45",
-      "secondary": "24.95"
-    },
     "staged": true,
     "max_test_runs": 1,
     "apply_tested": true
   },
   "adaptive": false,
-  "preflight_ns": 1093875
+  "preflight_ns": 1093875,
+  "quota_redacted": {
+    "timing": "unreached",
+    "final_read": true
+  }
 }

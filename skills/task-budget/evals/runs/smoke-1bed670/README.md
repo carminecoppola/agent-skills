@@ -14,8 +14,6 @@ One paired run on macOS, Python 3.14.8, Codex CLI 0.180.0-alpha.5.1, gpt-6.2-sol
 | Time to terminal event | 9.462 s | 11.079 s |
 | End-to-end controller time | 11.008 s | 12.445 s |
 | Preflight | 169,750 ns | 1,000 ns |
-| Five-hour used | 68% → 68% | 75% → 75% |
-| Weekly used | 16% → 16% | 17% → 17% |
 | Independent verification | Pass | Pass |
 
 Both repairs passed the independent oracle after review. The parser implementations differed. The formatter changes matched. Neither run crossed an observed threshold or requested interruption. The shared meter changed between runs. Its readings cannot attribute quota consumption to either task.
@@ -28,4 +26,4 @@ From the skill directory, recompute the pair offline.
 python3 -B evals/compare.py evals/runs/smoke-1bed670/C evals/runs/smoke-1bed670/A
 ```
 
-Only the reviewed measurement traces and benchmark metadata are included. Private checkpoints and work directories stay local.
+The public projections retain token events and recorded verdicts. The absolute account readings and targets are withheld. Private checkpoints and work directories stay local.

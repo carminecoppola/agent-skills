@@ -4,7 +4,7 @@ The original `scripts/policy.py` at 0f320e9 rounds a positive budget down to its
 
 One live turn on a disposable copy using the initial repair implementation, Codex CLI 0.180.0-alpha.5.1, macOS, Python 3.14.8, gpt-6.2-sol, low effort, 5% of remaining quota, 30 seconds, 1,000 observed tokens. The [reconstructed prompt](prompt.txt) contains 559 characters. The test script remained local. The controller selected threshold from the task, captured the completed answer, staged the change, tested it and applied it to the copy.
 
-The [trace](metrics.json) reports 347 tokens, 173 input and 174 output, including 67 reasoning tokens. One usage event. Turn completion at 5.766 s, local test at 6.310–6.373 s, finish at 6.376 s. No interruption or overshoot. The visible quota stayed at 11% and 21%. The test passed. The patched copy also passed 42 extra comparisons against a 120-digit reference and the 62-test suite after the integration changes. The model did not run tools. The independent verification is recorded here, outside the immutable trace.
+The [trace](metrics.json) reports 347 tokens, 173 input and 174 output, including 67 reasoning tokens. One usage event. Turn completion at 5.766 s, local test at 6.310–6.373 s, finish at 6.376 s. No interruption or overshoot. The test passed. The patched copy also passed 42 extra comparisons against a 120-digit reference and the 62-test suite after the integration changes. The model did not run tools. The independent verification is recorded here, outside the immutable trace.
 
 The generated [patch](repair.patch) scales precision with the decimal exponent. Extreme inputs may demand excessive precision. The patch is experimental and lives in this fixture only. This one task cannot establish typical savings.
 

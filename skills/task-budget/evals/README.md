@@ -18,16 +18,16 @@ One real repair of the quota update logic on macOS, Codex CLI 0.180.0-alpha.5.1,
 | Total tokens | 52,710 |
 | Input / output tokens | 52,448 / 262 |
 
-| Client time | Cumulative tokens | Used, 5 hours | Used, 7 days |
-|---:|---:|---:|---:|
-| Baseline | 0 | 6% | 8% |
-| 4.427 s | 12,507 | 6% | 8% |
-| 6.839 s | 25,838 | 6% | 8% |
-| 8.173 s | 39,219 | 6% | 8% |
-| 9.960 s | 52,710 | 6% | 8% |
-| 10.607 s, explicit read | 52,710 | 6% | 8% |
+| Client time | Cumulative tokens |
+|---:|---:|
+| Baseline | 0 |
+| 4.427 s | 12,507 |
+| 6.839 s | 25,838 |
+| 8.173 s | 39,219 |
+| 9.960 s | 52,710 |
+| 10.607 s, explicit read | 52,710 |
 
-The thresholds were 10.7% and 12.6% used. All four notifications arrived before turn completion at 9.962 s. The percentages stayed constant. This run cannot establish the delay before a visible change, the accuracy of the account meter or the overshoot after interruption. The account was shared with the development chat. The controller observed the account only through the final explicit read.
+All four notifications arrived before turn completion at 9.962 s. The percentages stayed constant. This run cannot establish the delay before a visible change, the accuracy of the account meter or the overshoot after interruption. The account was shared with the development chat. The controller observed the account only through the final explicit read.
 
 ## Pilot 02 · Focused edit
 
@@ -42,7 +42,7 @@ The [second trace](results/pilot-02.json) uses the same frozen file, prompt, mod
 | Time to turn completion | 9.962 s | 11.012 s |
 | Independent verification | Pass | Pass |
 
-Both files had SHA-256 `ef11bc91ad245dd9fc9378ee9abb703051565479bb3c175d8f5733e7cf610e07`. Input fell by 95.2% and total tokens by 94.5%. The initial usage event fell from 12,507 to 245 total tokens. The experiment changes the initial instructions, available tools and verification workflow together. It cannot isolate each effect or estimate typical savings. The observed account percentages stayed at 13% and 9% in the focused run. Neither run reached its quota threshold.
+Both files had SHA-256 `ef11bc91ad245dd9fc9378ee9abb703051565479bb3c175d8f5733e7cf610e07`. Input fell by 95.2% and total tokens by 94.5%. The initial usage event fell from 12,507 to 245 total tokens. The experiment changes the initial instructions, available tools and verification workflow together. It cannot isolate each effect or estimate typical savings. Neither run reached its quota threshold.
 
 ## Pilot 03 · Two files and tests
 
@@ -56,10 +56,8 @@ On 28 December 2026 both sessions fixed a real parsing and formatting bug in the
 | Usage events | 4 | 5 |
 | Time to turn completion | 10.832 s | 10.349 s |
 | Independent tests | 3/3 | 3/3 |
-| Five-hour quota | 53% → 54% | 50% → 51% |
-| Seven-day quota | 15% → 15% | 15% → 15% |
 
-Both output files were byte-identical across modes. Input fell by 85.0% and total tokens by 84.7%. The first usage event reported 12,415 input tokens with workspace access and 267 with focused access. The focused run had more events, with smaller cumulative inputs. The shared account meter moved one point during both runs, so these observations cannot establish a percentage saving on plan quota. Neither run crossed its threshold.
+Both output files were byte-identical across modes. Input fell by 85.0% and total tokens by 84.7%. The first usage event reported 12,415 input tokens with workspace access and 267 with focused access. The focused run had more events, with smaller cumulative inputs. The shared account meter cannot establish a percentage saving on plan quota. Neither run crossed its threshold.
 
 To reproduce on macOS, run each command from the skill directory. Each live run consumes quota. Inspect both diffs before running the independent checks, which execute the generated code. Use unused paths.
 
@@ -73,6 +71,10 @@ diff -u ../decimal-focused/summary.py ../decimal-workspace/summary.py
 python3 -B evals/paired.py ../decimal-focused verify
 python3 -B evals/paired.py ../decimal-workspace verify
 ```
+
+## Public evidence and replay
+
+The eleven public measurement files are projections of the original schema 1 and 2 traces. They retain event times, token counts, tool names, outcomes and budget settings. Account readings and absolute targets are private. The `quota_redacted` record preserves the reviewed no-crossing verdict and final-read status. The analyzer can replay token and timing calculations. Rechecking quota arithmetic requires the private originals. Missing account quantities remain unknown.
 
 ## Reproduce
 

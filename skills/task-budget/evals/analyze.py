@@ -10,8 +10,18 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 from policy import threshold
 
 
-def evaluate(trace):
-    events = trace["events"]
+def quota_outcome(trace, events):
+    redacted = trace.get("quota_redacted")
+    if redacted is not None:
+        # Only the reviewed, no-crossing projections are supported.
+        if (redacted != {"timing": "unreached", "final_read": True}
+                or "targets" in trace.get("limits", {})
+                or any("used" in event for event in events)
+                or not any(event["kind"] == "read" for event in events)
+                or any(event.get("cause") == "quota" for event in events)):
+            raise ValueError("Invalid redacted quota record")
+        return None, None, "unreached", {}, True
+
     initial = events[0]["used"]
     targets = {key: threshold(value, trace["budget"]) for key, value in initial.items()}
     targets.update({key: Decimal(value) for key, value in trace.get("limits", {}).get("targets", {}).items()})
@@ -27,6 +37,12 @@ def evaluate(trace):
         timing = "after_turn"
     else:
         timing = "during_turn"
+    return initial, readings[-1]["used"], timing, excess, readings[-1]["kind"] == "read"
+
+
+def evaluate(trace):
+    events = trace["events"]
+    initial, observed, timing, excess, final_read = quota_outcome(trace, events)
     last = events[-1]
     complete = last["kind"] == "finish"
     verified = trace.get("verified")
@@ -44,15 +60,14 @@ def evaluate(trace):
                   and all(a <= b for a, b in zip(valid_totals, valid_totals[1:]))
                   and (not tokens or last.get("tokens") in (None, usage.get("tokens"))))
     token_reached = peak >= limit if limit and peak is not None else None
-    final_read = readings[-1]["kind"] == "read"
     success = (complete and verified is True and last["status"] == "completed"
-               and last["turn"] == trace["planned"] and final_read and first is None
+               and last["turn"] == trace["planned"] and final_read and timing == "unreached"
                and last.get("exit_code", 0) == 0 and not last.get("cause")
                and consistent and (not limit or (bool(tokens) and token_reached is False)))
     return {
         "timing": timing,
         "status": last.get("status", "unconfirmed"), "cause": last.get("cause"),
-        "initial": initial, "last_observed": readings[-1]["used"],
+        "initial": initial, "last_observed": observed, "quota_redacted": initial is None,
         "final_read": final_read,
         "total": usage.get("tokens"), "input": usage.get("input"), "output": usage.get("output"),
         "cached": usage.get("cached"), "reasoning": usage.get("reasoning"),
