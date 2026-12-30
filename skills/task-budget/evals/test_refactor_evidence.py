@@ -1,4 +1,4 @@
-"""Reproduce the two reviewed refactor solutions offline, without account traces."""
+"""Replay the four reviewed refactor patches offline, without account traces."""
 import ast
 import hashlib
 import subprocess
@@ -41,7 +41,7 @@ class RefactorEvidence(unittest.TestCase):
                 self.assertEqual(result["exact_name"], exact)
                 self.assertFalse(result["oracle"])
                 # Diagnostic only. Do not substitute this check for the original verdict.
-                direct = """import sys
+                direct = r"""import sys
 sys.path.insert(0, '.')
 import app
 for s in ('', ' Hi ', 'ß', '\tOK'):
