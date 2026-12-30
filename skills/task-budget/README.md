@@ -18,28 +18,67 @@ For a minimal installation keep SKILL.md, README.md, ARCHITECTURE.md, scripts/ a
 
 ## Quickstart
 
-From the target project root, run the local preflight. It requires no account. The optional doctor reads the locally installed CLI bindings without a session. A missing CLI or incompatible schema requires review before continuing.
+Run the examples from the target project root after installation. Use a disposable project for the sample below. The controller needs Python 3.10+, a signed-in Codex CLI on PATH and a compatible App Server. The local preflight needs only Python. The doctor checks the installed CLI schema without a turn. Check reads account quota and plan checks a fresh thread without generating tokens.
 
 ```sh
-python3 -B .agents/skills/task-budget/scripts/budget.py --preflight --adaptive text "Check a calculation"
-python3 -B .agents/skills/task-budget/scripts/budget.py --doctor
+budget=.agents/skills/task-budget/scripts/budget.py
+python3 -B "$budget" --preflight --adaptive text "Check a calculation"
+python3 -B "$budget" --doctor
+python3 -B "$budget" --check
+python3 -B "$budget" --plan --percent 5 "Review the latest change for regressions"
 ```
 
-For the next steps use a signed-in Codex CLI supporting App Server quota reads. Historical live tests used macOS with CLI 0.180.0-alpha.5.1. The check reads quota. The plan opens a thread and checks runtime compatibility. Both omit the model turn.
+**Advisory chat.** Start `codex` in the project, select `$task-budget` or use `/skills` in the CLI or IDE extension. Enter the following in the chat. The existing session can follow the instructions and report available measurements. Automatic interruption requires a separate managed session. See [skill discovery](https://learn.chatgpt.com/docs/build-skills).
+
+```text
+$task-budget Review the latest diff for one regression. Use 5% of remaining quota as a planning target. Do not start another session.
+```
+
+**Managed Workspace.** The following commands spend quota. Run directly in your terminal to avoid a supervising AI turn. A controller started from a chat opens another thread. Both the supervising conversation and managed work can consume resources. The reported thread tokens cover the managed work only. The first example is read-only. Use the second only for authorized workspace edits.
 
 ```sh
-python3 -B .agents/skills/task-budget/scripts/budget.py --check
-python3 -B .agents/skills/task-budget/scripts/budget.py --plan --percent 5 "Review the latest change for regressions"
+notes="$(mktemp -d ../task-budget.XXXXXXXX)"
+python3 -B "$budget" --percent 5 --max-tokens 15000 --max-seconds 120 \
+  "Review the latest diff for one regression"
+python3 -B "$budget" --write --percent 5 --max-tokens 15000 --max-seconds 120 \
+  --checkpoint "$notes/workspace.md" "Fix the failing regression test and summarize the changes"
 ```
 
-**The next commands consume quota.** Choose one. The first uses read-only workspace access. The second uses supplied text only and no tools. The controller starts a fresh ephemeral thread. It cannot interrupt the chat that launched it.
+**Focused Editing.** In an empty disposable project, create this example. The public check should fail before the edit. The proposal stays outside the project. Use the macOS example with a trusted Python test. On other platforms omit `--test-file check.py` and run the test separately after review. Use a fresh notes directory for each task.
 
 ```sh
-python3 -B .agents/skills/task-budget/scripts/budget.py --percent 5 "Review the latest change for regressions"
-python3 -B .agents/skills/task-budget/scripts/budget.py --isolated --percent 5 "Review this function: def percent(x): return float(x)" --follow-up "Suggest two regression tests" --follow-up "Propose a fix"
+printf '%s\n' 'def clamp(x, low, high):' '    return max(low, min(x, high - 1))' > app.py
+printf '%s\n' 'from app import clamp' 'assert clamp(3, 0, 3) == 3' > check.py
+python3 -B "$budget" --preflight --edit-file app.py --test-file check.py "Fix the inclusive upper bound"
+python3 -B "$budget" --edit-file app.py --test-file check.py --stage "$notes/proposal.json" \
+  --percent 5 --max-tokens 15000 --max-seconds 120 "Fix the inclusive upper bound and run check.py"
+python3 -B "$budget" --diff "$notes/proposal.json"
 ```
 
-Repeat `--follow-up` for additional messages in the same thread. The controller checks the quota after each turn and skips remaining messages after a threshold, interruption or failure. Each summary uses the original quota baseline and cumulative thread token counts.
+After reviewing a ready proposal, apply and check it. Rollback is a separate choice.
+
+```sh
+python3 -B "$budget" --apply "$notes/proposal.json"
+python3 -B check.py
+```
+
+```sh
+python3 -B "$budget" --rollback "$notes/proposal.json"
+```
+
+**Stop and resume.** Use observed limits to request interruption. The controller can overshoot between updates. For a resumable example, use an isolated task and a new JSON checkpoint. Only after a confirmed incomplete run, inspect the checkpoint, validate it and explicitly request a new read-only thread with a fresh budget.
+
+```sh
+python3 -B "$budget" --isolated --percent 5 --max-seconds 30 --max-tokens 1000 \
+  --checkpoint "$notes/resume.json" "Explain how to test an inclusive clamp function"
+```
+
+```sh
+python3 -B "$budget" --resume-check "$notes/resume.json"
+python3 -B "$budget" --resume "$notes/resume.json" --percent 5 --max-tokens 15000
+```
+
+Ctrl+C can leave an unconfirmed state. Review the files and status manually before taking further action. Workspace, staged, completed and unconfirmed runs require separate review. For a new task use a fresh path. Repeat `--follow-up` for additional planned turns in the same supported session.
 
 ## Select the scope and limits
 
