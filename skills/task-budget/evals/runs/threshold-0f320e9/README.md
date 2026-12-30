@@ -10,12 +10,13 @@ The generated [patch](repair.patch) scales precision with the decimal exponent. 
 
 ## Offline replay
 
-From the candidate skill directory in a Git checkout with the historical commit available, use a fresh directory. The source is extracted from 0f320e9 without changing the current checkout.
+From the candidate skill directory in a full Git checkout, use a fresh directory. The original controller revision 0f320e9 is outside the public branch history. The reachable revision ab29982 contains the identical policy.py Git blob `589b11be464c2b6fb921af9c803b726c0aa8c8e4`. Verify its SHA-256 before applying the original patch.
 
 ```sh
 run="$PWD/evals/runs/threshold-0f320e9"
 mkdir ../threshold-replay
-git show 0f320e9:skills/task-budget/scripts/policy.py > ../threshold-replay/policy.py
+git show ab29982:skills/task-budget/scripts/policy.py > ../threshold-replay/policy.py
+python3 -B -c "import hashlib, pathlib; assert hashlib.sha256(pathlib.Path('../threshold-replay/policy.py').read_bytes()).hexdigest() == '49c6e6083c298801cc3254805e5f862187a7373921984a5116aa45522125d93d'"
 cp "$run/check.py" ../threshold-replay/
 python3 -B ../threshold-replay/check.py
 git -C ../threshold-replay apply --no-index "$run/repair.patch"
@@ -23,7 +24,7 @@ python3 -B ../threshold-replay/check.py
 python3 -B evals/analyze.py "$run/metrics.json"
 ```
 
-The first invocation should fail. The second should pass. For the extra comparisons use the patched directory as the working directory.
+The first check.py invocation should fail. The second should pass. For the extra comparisons use the patched directory as the working directory.
 
 ```python
 from decimal import Decimal, localcontext
