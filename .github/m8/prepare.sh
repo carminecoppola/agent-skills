@@ -54,7 +54,10 @@ added = resolved - original
 if added:
     raise SystemExit("Unpinned package identities: " + repr(sorted((p[0], p[1]) for p in added)))
 print("External packages retained:", len(resolved), "removed:", len(original - resolved))
-print("Resolved lock SHA-256:", hashlib.sha256(pathlib.Path("Cargo.lock").read_bytes()).hexdigest())
+digest = hashlib.sha256(pathlib.Path("Cargo.lock").read_bytes()).hexdigest()
+print("Resolved lock SHA-256:", digest)
+if digest != "865d4ab1e6c256759c66296455a975c7f22c86dfba7864bdda449fd07f762973":
+    raise SystemExit("Unexpected normalized lockfile")
 PY
 git diff --stat -- Cargo.lock
 git diff --exit-code -- Cargo.toml app-server/Cargo.toml

@@ -2,8 +2,8 @@
 use anyhow::{Context, Result, ensure};
 use app_test_support::{MockResponsesConfig, TestAppServer, create_mock_responses_server_sequence_unchecked};
 use codex_app_server_protocol::{
-    ClientRequest, ConfigReadParams, JSONRPCMessage, ThreadStartParams, TurnStartParams,
-    TurnStartResponse, UserInput,
+    ClientRequest, ConfigReadParams, JSONRPCMessage, NetworkAccess, SandboxPolicy,
+    ThreadStartParams, TurnStartParams, TurnStartResponse, UserInput,
 };
 use core_test_support::responses;
 use serde_json::{Value, json};
@@ -87,6 +87,10 @@ sampling_token_weight = 1.0
         request_id,
         params: TurnStartParams {
             thread_id: thread_id.clone(), client_user_message_id: None,
+            // Docker supplies the sandbox for both turns. Keep the network restricted.
+            sandbox_policy: Some(SandboxPolicy::ExternalSandbox {
+                network_access: NetworkAccess::Restricted,
+            }),
             input: vec![UserInput::Text {
                 text: "Run printf M8_P0 and reply M8_P0_OK after the result.".into(),
                 text_elements: Vec::new(),
