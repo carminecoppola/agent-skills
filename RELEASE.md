@@ -1,4 +1,14 @@
-# Experimental release proposal · v0.2.0
+# Experimental release candidate · v0.3.0
+
+Review the [changelog](CHANGELOG.md), [installation guide](skills/task-budget/README.md) and [limitations](README.md#limits-and-contributions). Verify the offline checks, the four-job matrix and the native experiment separately. The experiment uses fixed synthetic responses and a real App Server in a disposable Linux container. Its scope is the behavior of the server at a native budget threshold.
+
+The [first attempt](https://github.com/carminecoppola/agent-skills/actions/runs/53182692967) stopped at locked dependency resolution. The [second](https://github.com/carminecoppola/agent-skills/actions/runs/53183317954) confirmed the budget error but the internal sandbox denied the control command. The [third](https://github.com/carminecoppola/agent-skills/actions/runs/53184943460) used the restricted external sandbox for both turns. Both original oracles passed. The test recorded two requests for the control and one for enforcement, with 35 units derived from the first usage event. Compilation took about 6 minutes 35 seconds. The target directory used 5.9 GiB and Cargo home used 4.8 GiB. The test took 0.61 seconds.
+
+The launcher has a local CLI capability check and a simulated process test. A real interactive turn and its provider accounting remain outside the verified scope. The tagged v0.2.0 release remains the published version.
+
+The [native workflow](.github/workflows/m8-native-budget.yml) checks out the pinned Codex revision and applies the [test patch](.github/m8/native-budget.patch) in the runner. The [build script](.github/m8/prepare.sh) verifies the normalized lockfile before compiling offline. The [isolated runner](.github/m8/isolated.sh) validates Docker settings before launch and removes its container on exit. The test uses a mock HTTP provider and the official restricted external sandbox policy within that container. The experiment runs only on its dedicated branch, with an explicit trigger for retries.
+
+## Historical release proposal · v0.2.0
 
 **Status** Local candidate for review. The proposed public branch is `release/v0.2.0-candidate` based on main at `2be4010`. Keep the private preparation branch and raw archives local. The candidate contains reviewed evidence, not the preparation branch history. Publication, integration, tags and live experiments each require authorization.
 

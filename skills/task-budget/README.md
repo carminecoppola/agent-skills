@@ -1,6 +1,6 @@
 # task-budget
 
-Use the skill in a regular Codex chat for concise, budget-aware work. Run the optional Python controller for a separate session with automatic interruption on observed quota thresholds.
+Use the skill in an existing chat for advisory guidance. Start a native Codex TUI with an absolute rollout budget, or use the separate Python controller for observed account thresholds and Focused Editing.
 
 ## Install
 
@@ -31,6 +31,21 @@ task-budget managed --preflight --adaptive text --percent 5 "Check the change"
 
 On Windows, use `python -B .agents/skills/task-budget/scripts/activation.py status`. The `managed` subcommand forwards its arguments to the existing controller. The original `scripts/budget.py` commands remain available. On uninstall, remove the link you created before moving the skill directory. Check its target with `readlink` first. The PATH change lasts for this shell only.
 
+## Native session
+
+```sh
+task-budget codex --doctor
+task-budget codex --budget-units 15000 --cd . --no-alt-screen
+```
+
+The doctor checks the CLI version, embedded TUI flags and feature activation with `features list`. It opens no TUI and reads no account quota. For a different project, use the same `--cd` on both commands. The launcher accepts `--model`, `--cd`, `--no-alt-screen` and an optional initial prompt. It passes settings only to this invocation and keeps the normal Codex approval policy. Use a fresh session. The launcher starts no supervisory model or RPC client.
+
+The reviewed versions are Codex CLI `0.180.0-alpha.5.1` and `0.180.0`. The first passed local CLI diagnostics on macOS and the [pinned App Server test](https://github.com/carminecoppola/agent-skills/actions/runs/53184943460) on Linux. The stable version has matching accounting and gate logic in the [source](https://github.com/openai/codex/blob/cc8ab2ea5654c15673ca3095fee461c88429a0c3/codex-rs/core/src/rollout_budget.rs#L114-L165). Its binary and interactive enforcement on both versions remain unverified. The feature is under development. The launcher refuses unknown versions, missing flags and disabled features. Use `task-budget advisory --percent 5` for an explicit guidance preview.
+
+The budget applies to the session. With unit weights, the fallback charge is uncached input plus output. A provider can supply its own units, and hooks can add charges. The gate checks posted usage after a response. Exactly reaching the limit can still allow more work. In-flight requests can overshoot. This setting does not reserve account quota, restrict the context window or guarantee a token ceiling. The launcher disables budget reminders in the model context. [Accounting and gate](https://github.com/openai/codex/blob/60f833706f78dd3b923817d27484e6c6b1d79684/codex-rs/core/src/rollout_budget.rs#L114-L165)
+
+The launcher refuses `codex --percent 5` before probing the CLI. A percentage guard would require a reliable account baseline, fresh readings for each window and a native check before admitting the next request. The existing skill cannot arm this mechanism inside an already running chat. Exit code 2 signals invalid arguments and 3 signals an unavailable native mode. Once launched, the TUI supplies the exit status.
+
 ## Quickstart
 
 Run the examples from the target project root after installation. Use a disposable project for the sample below. The controller needs Python 3.10+, a signed-in Codex CLI on PATH and a compatible App Server. The local preflight needs only Python. The doctor checks the installed CLI schema without a turn. Check reads account quota and plan checks a fresh thread without generating tokens.
@@ -43,7 +58,7 @@ python3 -B "$budget" --check
 python3 -B "$budget" --plan --percent 5 "Review the latest change for regressions"
 ```
 
-**Advisory chat.** Start `codex` in the project, select `$task-budget` or use `/skills` in the CLI or IDE extension. Enter the following in the chat. The existing session can follow the instructions and report available measurements. Automatic interruption requires a separate managed session. See [skill discovery](https://learn.chatgpt.com/docs/build-skills).
+**Advisory chat.** Start `codex` in the project, select `$task-budget` or use `/skills` in the CLI or IDE extension. Enter the following in the chat. The existing session can follow the instructions and report available measurements. For account-based interruption, explicitly start a separate managed session. See [skill discovery](https://learn.chatgpt.com/docs/build-skills).
 
 ```text
 $task-budget Review the latest diff for one regression. Use 5% of remaining quota as a planning target. Do not start another session.

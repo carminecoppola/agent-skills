@@ -8,7 +8,7 @@ description: Use when the user explicitly sets a task budget, asks to conserve C
 
 1. Establish the smallest verifiable outcome. Identify the budget unit and scope. Keep plan quota, task tokens and context capacity distinct.
 2. In an existing chat, `$task-budget 5% Fix this bug` is advisory. Use only available measurements. The skill cannot arm or change a runtime budget mid-turn. Never infer percentages from token counts or promise a hard cap. Use `scripts/task-budget advisory --percent 5` for a local preview.
-3. If the user asks for automatic interruption, explain that Managed Session starts a separate read-only session by default. Give the command from the skill directory. Do not start a second agent or resend the task without explicit authorization.
+3. For a new interactive session, offer `scripts/task-budget codex --doctor` and an explicit native limit such as `scripts/task-budget codex --budget-units 15000`. The user runs these in a terminal. The native budget uses rollout units, can overshoot and cannot enforce an account percentage. For observed account thresholds, Managed Session starts a separate read-only session by default. Do not start a second agent or resend the task without explicit authorization.
 
    `python3 scripts/budget.py --percent 5 "Review the changed function and identify one regression"`
 
