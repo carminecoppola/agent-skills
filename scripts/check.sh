@@ -135,6 +135,8 @@ def install():
                 "Advisory preview failed")
         run(*entry, "managed", "--help", cwd=project)
         run(*entry, "advisory", "--percent", "0", cwd=project, expected=2)
+        run(*entry, "codex", "--percent", "5", cwd=project, expected=3)
+        run(*entry, "codex", "--help", cwd=project)
         (project / "app.py").write_text("def clamp(x): return x\n")
         run(*cli, "--help", cwd=project)
         for opts in (["--adaptive", "text"], ["--edit-file", "app.py"], ["--write"]):

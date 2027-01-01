@@ -6,9 +6,9 @@ import shutil
 import sys
 
 from policy import percent
+import launcher
 
 SCRIPTS = Path(__file__).resolve().parent
-BLOCKED = 3
 
 
 def fraction(value):
@@ -23,6 +23,7 @@ def fraction(value):
 
 def status():
     print("Advisory · current chat · guidance only")
+    print("Native · one Codex TUI · rollout units · run codex --doctor to check")
     print("Managed Session · separate controller · observed thresholds")
     print("Focused Editing · managed session · named files")
     print("Codex CLI on PATH:", "yes" if shutil.which("codex") else "no")
@@ -40,9 +41,13 @@ def main(argv=None):
     commands = parser.add_subparsers(dest="mode")
     commands.add_parser("status", help="Show local prerequisites without contacting Codex")
     commands.add_parser("managed", help="Run the separate v0.2 controller, including Focused Editing")
+    native = commands.add_parser("codex", allow_abbrev=False, help="Start a single budgeted Codex TUI")
+    launcher.add_arguments(native)
     advisory = commands.add_parser("advisory", allow_abbrev=False, help="Preview a chat budget")
     advisory.add_argument("--percent", required=True, type=fraction)
     options = parser.parse_args(args)
+    if options.mode == "codex":
+        return launcher.launch(options)
     if options.mode == "advisory":
         print(f"Advisory · {options.percent}% of remaining account quota at task start")
         print("No quota reading, automatic stop or new session. Use $task-budget in your chat.")
