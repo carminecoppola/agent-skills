@@ -36,7 +36,28 @@ export CARGO_TARGET_DIR="$stage/target" CARGO_INCREMENTAL=0 CARGO_PROFILE_TEST_D
 export CARGO_BUILD_JOBS=2 CARGO_PROFILE_DEV_DEBUG=0
 export CARGO_NET_GIT_FETCH_WITH_CLI=true GIT_TERMINAL_PROMPT=0
 export CARGO_HOME="$stage/cargo-home"
-cargo +1.99.1 fetch --locked --target x86_64-unknown-linux-gnu
+# This upstream revision fails a locked fetch. Allow only graph normalization
+# in the disposable checkout and reject any new external package identity.
+cp Cargo.lock "$stage/upstream.lock"
+cargo +1.99.1 fetch --target x86_64-unknown-linux-gnu
+python3 - "$stage/upstream.lock" <<'PY'
+import hashlib, pathlib, sys, tomllib
+
+def external(path):
+    packages = tomllib.loads(path.read_text())["package"]
+    return {(p["name"], p["version"], p["source"], p.get("checksum"))
+            for p in packages if "source" in p}
+
+original = external(pathlib.Path(sys.argv[1]))
+resolved = external(pathlib.Path("Cargo.lock"))
+added = resolved - original
+if added:
+    raise SystemExit("Unpinned package identities: " + repr(sorted((p[0], p[1]) for p in added)))
+print("External packages retained:", len(resolved), "removed:", len(original - resolved))
+print("Resolved lock SHA-256:", hashlib.sha256(pathlib.Path("Cargo.lock").read_bytes()).hexdigest())
+PY
+git diff --stat -- Cargo.lock
+git diff --exit-code -- Cargo.toml app-server/Cargo.toml
 # --test selects just this integration target. Cargo also builds package binaries.
 time cargo +1.99.1 test --locked --offline -p codex-app-server --test m8_native_budget \
   --no-run --message-format=json > "$stage/build.jsonl"
