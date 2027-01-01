@@ -1,5 +1,10 @@
 # Changelog
 
+## v0.3.0 · experimental candidate
+
+- Add a local command for mode diagnostics, advisory previews and direct access to Managed Session and Focused Editing. Preserve the existing Python controller interface.
+- Add a reproducible native budget experiment using the official Codex App Server and a loopback provider. The experiment checks provider request counts and the terminal error code independently.
+
 ## v0.2.0 · experimental candidate
 
 ### Evaluation and distribution

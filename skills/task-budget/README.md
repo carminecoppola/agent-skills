@@ -16,6 +16,21 @@ mkdir .agents/skills/task-budget && \
 
 For a minimal installation keep SKILL.md, README.md, ARCHITECTURE.md, scripts/ and LICENSE. The evals directory contains the optional research suite. Open a new Codex chat and invoke `$task-budget` with the task and budget. For updates, move the old copy outside all skill search paths, then install the reviewed replacement. To uninstall, move the directory out of `.agents/skills/` and open a new chat. Keep checkpoints and proposals separate.
 
+## Command line
+
+On macOS or Linux, from the project root after installation, expose the optional command without editing your shell configuration. Use a new link and keep the installed skill directory in place.
+
+```sh
+mkdir -p "$HOME/.local/bin"
+ln -s "$PWD/.agents/skills/task-budget/scripts/task-budget" "$HOME/.local/bin/task-budget"
+export PATH="$HOME/.local/bin:$PATH"
+task-budget status
+task-budget advisory --percent 5
+task-budget managed --preflight --adaptive text --percent 5 "Check the change"
+```
+
+On Windows, use `python -B .agents/skills/task-budget/scripts/activation.py status`. The `managed` subcommand forwards its arguments to the existing controller. The original `scripts/budget.py` commands remain available. On uninstall, remove the link you created before moving the skill directory. Check its target with `readlink` first. The PATH change lasts for this shell only.
+
 ## Quickstart
 
 Run the examples from the target project root after installation. Use a disposable project for the sample below. The controller needs Python 3.10+, a signed-in Codex CLI on PATH and a compatible App Server. The local preflight needs only Python. The doctor checks the installed CLI schema without a turn. Check reads account quota and plan checks a fresh thread without generating tokens.
