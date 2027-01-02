@@ -1,4 +1,7 @@
+import json
+from pathlib import Path
 import queue
+import re
 import unittest
 from unittest.mock import Mock, patch
 
@@ -166,3 +169,78 @@ class GuardTests(unittest.TestCase):
         guard = Guard(self.budget, max_tokens=100)
         code, _, usage = run_session(client, "t", self.budget, ["first", "next"], guard=guard)
         self.assertEqual((code, guard.reason, usage["totalTokens"]), (2, "tokens", 110))
+
+
+class StaleTests(unittest.TestCase):
+    """A clock drives the real event loop. Each frame arrives ten seconds after the previous one."""
+
+    def session(self, *middle, earlier=None, **limits):
+        now = 0
+        client = events(*middle)
+        frames = [(10 * n, frame) for n, frame in enumerate(client.next.side_effect)]
+
+        def arrive(timeout):
+            nonlocal now
+            if client.send.call_count == 2:
+                return {"method": "turn/completed", "params": {
+                    "threadId": "t", "turn": {"id": "a", "status": "interrupted"}}}
+            if frames[0][0] > now + timeout:
+                now += timeout
+                raise queue.Empty
+            now, frame = frames.pop(0)
+            return frame
+
+        client.next.side_effect = arrive
+        guard = Guard(Budget(snapshot(20, 40), 5), **limits)
+        guard.completed_turns.add(earlier)
+        with patch("time.monotonic", side_effect=lambda: now):
+            status, _ = run_turn(client, "t", guard.budget, "review", guard=guard)
+        return status, guard.reason
+
+    quota = {"method": "account/rateLimits/updated", "params": {"rateLimits": snapshot(20, 40)}}
+
+    def test_growing_tokens_with_flat_quota_are_progress(self):
+        for order in (0, 1):
+            frames = [[self.quota, tokens("a", 100 * n)][::1 if order else -1] for n in range(1, 7)]
+            with self.subTest(order=order):
+                self.assertEqual(self.session(*sum(frames, [])), ("completed", None))
+
+    def test_one_signal_alone_is_not_progress(self):
+        partial = {"method": "account/rateLimits/updated", "params": {"rateLimits": {
+            "limitId": "codex", "primary": snapshot(20, 40)["primary"]}}}
+        cases = {
+            "repeated quota": [self.quota] * 6,
+            "tokens without quota": [tokens("a", 100 * n) for n in range(1, 7)],
+            "repeated tokens": [tokens("a", 100), self.quota] + [tokens("a", 100), self.quota] * 3,
+            "partial quota": sum(([tokens("a", 100 * n), partial] for n in range(1, 5)), []),
+        }
+        for name, frames in cases.items():
+            with self.subTest(name):
+                self.assertEqual(self.session(*frames)[1], "stale")
+
+    def test_signals_from_an_earlier_turn_are_not_progress(self):
+        frames = sum(([tokens("old", 100 * n), self.quota] for n in range(1, 5)), [])
+        self.assertEqual(self.session(*frames, earlier="old")[1], "stale")
+        guard = Guard(Budget(snapshot(20, 40), 5))
+        guard.grew = True
+        run_turn(events(self.quota), "t", guard.budget, "review", guard=guard)
+        self.assertFalse(guard.grew)
+
+    def test_progress_does_not_extend_other_limits(self):
+        frames = sum(([tokens("a", 100 * n), self.quota] for n in range(1, 7)), [])
+        self.assertEqual(self.session(*frames, max_tokens=300)[1], "tokens")
+        self.assertEqual(self.session(*frames, max_seconds=50)[1], "time")
+
+
+class GuideTests(unittest.TestCase):
+    def test_workspace_examples_allow_the_recorded_repairs(self):
+        evals = Path(__file__).parent
+        traces = [evals / "runs/smoke-1bed670/A/metrics.json", evals / "results/decimal-workspace.json",
+                  evals / "results/pilot-01.json"]
+        recorded = max(event["tokens"] for path in traces for event in json.loads(path.read_text())["events"]
+                       if event.get("tokens"))
+        guide = (evals.parent / "README.md").read_text(encoding="utf-8")
+        section = guide.split("**Managed Workspace.**")[1].split("**Focused Editing.**")[0]
+        limits = [int(value) for value in re.findall(r"--max-tokens (\d+)", section)]
+        self.assertEqual(len(limits), 2)
+        self.assertGreater(min(limits), recorded)

@@ -158,6 +158,7 @@ def observe_quota(data, guard, record):
         guard.stop("telemetry")
         return False
     complete = all(snapshot.get(key) for key in budget.windows)
+    guard.quota_read = guard.quota_read or complete
     if record:
         record.event("quota", windows=[key for key in budget.windows if snapshot.get(key)])
     return complete and before != budget.current
@@ -186,6 +187,7 @@ def monitor_turn(client, thread, prompt, record, worker, guard):
     observed_items = set()
     pending_read = None
     read_deadline = float("inf")
+    guard.grew = guard.quota_read = False
     deadline = time.monotonic() + guard.stale_seconds
     while True:
         now = time.monotonic()
@@ -233,13 +235,18 @@ def monitor_turn(client, thread, prompt, record, worker, guard):
                 return status, guard.last_usage
 
         if method == "account/rateLimits/updated":
-            if observe_quota(data, guard, record) and not stop:
+            if guard.progressed(observe_quota(data, guard, record)) and not stop:
                 deadline = time.monotonic() + guard.stale_seconds
         active = turn and data.get("threadId") == thread and data.get("turnId") == turn
         # Usage is cumulative for the thread, even when a previous turn reports late.
         prior = data.get("threadId") == thread and data.get("turnId") in guard.completed_turns
         if method == "thread/tokenUsage/updated" and (active or prior):
+            known = guard.tokens or 0
             observe_tokens(data, guard, record)
+            # Late usage from an earlier turn is not progress of this one.
+            guard.grew = guard.grew or bool(active and (guard.tokens or 0) > known)
+            if guard.progressed() and not stop:
+                deadline = time.monotonic() + guard.stale_seconds
             if active and pending_read and not guard.check() and time.monotonic() < min(deadline, read_deadline):
                 if guard.allow_read():
                     worker.dispatch(pending_read)

@@ -64,13 +64,13 @@ python3 -B "$budget" --plan --percent 5 "Review the latest change for regression
 $task-budget Review the latest diff for one regression. Use 5% of remaining quota as a planning target. Do not start another session.
 ```
 
-**Managed Workspace.** The following commands spend quota. Run directly in your terminal to avoid a supervising AI turn. A controller started from a chat opens another thread. Both the supervising conversation and managed work can consume resources. The reported thread tokens cover the managed work only. The first example is read-only. Use the second only for authorized workspace edits.
+**Managed Workspace.** The following commands spend quota. Run directly in your terminal to avoid a supervising AI turn. A controller started from a chat opens another thread. Both the supervising conversation and managed work can consume resources. The reported thread tokens cover the managed work only. The first example is read-only. Use the second only for authorized workspace edits. The token threshold counts cached input again on every model call. The recorded [workspace repairs](evals/README.md) used 50,258 to 56,731 tokens on small tasks, and a 15,000 threshold would have stopped every traced one after its first tool calls. Choose a higher value for larger projects.
 
 ```sh
 notes="$(mktemp -d ../task-budget.XXXXXXXX)"
-python3 -B "$budget" --percent 5 --max-tokens 15000 --max-seconds 120 \
+python3 -B "$budget" --percent 5 --max-tokens 70000 --max-seconds 120 \
   "Review the latest diff for one regression"
-python3 -B "$budget" --write --percent 5 --max-tokens 15000 --max-seconds 120 \
+python3 -B "$budget" --write --percent 5 --max-tokens 70000 --max-seconds 120 \
   --checkpoint "$notes/workspace.md" "Fix the failing regression test and summarize the changes"
 ```
 
@@ -133,7 +133,7 @@ python3 .agents/skills/task-budget/scripts/budget.py --plan --adaptive text \
 | `--read-reserve` | Optional focused read gate with `--max-tokens`. Reserve a user-estimated next step before sending files. If the estimate exceeds the whole budget, stop immediately. Otherwise wait up to one second for the first usage event and stop on missing telemetry or insufficient headroom. See the [live timeout experiment](evals/runs/preventive-5f0ffae/README.md). |
 | `--max-tool-calls` | Allow N calls, reject the next focused request. Workspace tools are observed through selected item starts and may already be running. |
 | `--max-test-runs` | One to three focused test starts, default three. |
-| `--stale-seconds` | Default 30 seconds per turn without a complete changed quota reading. Repeats and partial readings do not refresh this timer. |
+| `--stale-seconds` | Default 30 seconds per turn without progress. Progress is a changed complete quota reading, or growing tokens together with a complete reading. Repeats and partial readings alone do not refresh this timer. Nothing is reported while a command runs or a long answer is generated, so set it above the longest step you expect. |
 | `--model`, `--effort` | Request a model and reasoning level. Default effort low. Availability depends on server and model. |
 
 The adaptive selector uses explicit scope, file availability and size. It does not infer permissions from the prompt. History informs the preview. Quota and guard checks can prevent execution. See [architecture](ARCHITECTURE.md) for telemetry and limits.
@@ -199,7 +199,7 @@ The local checkpoint records the goal, the latest completed message, observed fi
 
 ## Measurement and limits
 
-For each available plan window the controller fixes a threshold at startup. With 20% used and a 5% budget, the threshold is 24% used. The first window to reach its threshold triggers an interruption request. The controller also requests interruption after 30 seconds without a complete changed quota update by default. A turn can finish before the first update or during interruption. Plan usage is shared across sessions, and a displayed change of zero can hide consumption.
+For each available plan window the controller fixes a threshold at startup. With 20% used and a 5% budget, the threshold is 24% used. The first window to reach its threshold triggers an interruption request. The controller also requests interruption after 30 seconds without observed progress by default. A turn can finish before the first update or during interruption. Plan usage is shared across sessions, and a displayed change of zero can hide consumption.
 
 The controller writes model text to stdout and an Italian summary to stderr. Add `--report budget.html` to save a standalone HTML report alongside the terminal summary. Choose a new file name. The report compares 5% and 10% thresholds against the same account reading. The effective quota target also reflects any configured reserve.
 
