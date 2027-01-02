@@ -108,7 +108,7 @@ class BudgetTests(unittest.TestCase):
         self.assertEqual(percent("1.000e-100"), Decimal("1e-100"))
         start = Decimal("99." + "9" * 100)
         target = threshold(start, "1e-100")
-        self.assertEqual(remaining(start, target), "Restano 0," + "0" * 201 + "1 punti")
+        self.assertEqual(remaining(start, target), "0." + "0" * 201 + "1 points left")
 
     def test_invalid_second_window_does_not_change_first(self):
         budget = Budget(snapshot(20, 40), 5)
@@ -202,9 +202,9 @@ class BudgetTests(unittest.TestCase):
             path = Path(folder) / "report.html"
             save_report(path, budget, "completed", None)
             report = path.read_text()
-            self.assertIn("Turno completato", report)
-            self.assertIn("Superata di 1 punto", report)
-            self.assertIn("Restano 3 punti", report)
+            self.assertIn("Turn completed", report)
+            self.assertIn("Exceeded by 1 point", report)
+            self.assertIn("3 points left", report)
             with self.assertRaises(FileExistsError):
                 save_report(path, budget, "check", None)
 

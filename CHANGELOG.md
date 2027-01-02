@@ -1,5 +1,18 @@
 # Changelog
 
+## v0.3.0 · experimental candidate
+
+- Add `task-budget codex --budget-units` with CLI capability checks, an embedded Codex TUI and a per-invocation native budget. Reject percentage enforcement and unavailable capabilities before launch. The interactive path is tested with a CLI fixture.
+- Verify the real App Server against a simulated HTTP provider. The control completed after two requests. The enforcement case stopped at 35 observed units on a limit of 30 with one request and `sessionBudgetExceeded`.
+
+- Count growing tokens with a complete quota reading as progress. A flat account meter no longer stops an active turn after 30 seconds.
+- Raise the token threshold in the workspace examples from 15,000 to 70,000. Recorded workspace repairs used 50,258 to 56,731 tokens.
+- Show all controller messages, notes and reports in English. Older JSON checkpoints keep their meaning.
+- Name the cause of common failures, such as a missing Codex CLI, a rejected or unanswered request and an unreadable file. Raw Codex errors stay hidden.
+- Warn when whole-number quota readings can stop the session only at twice the chosen share or later, also with `--check`.
+- Add a local command for mode diagnostics, advisory previews and direct access to Managed Session and Focused Editing. Preserve the existing Python controller interface.
+- Add a reproducible native budget experiment using the official Codex App Server and a loopback provider. The experiment checks provider request counts and the terminal error code independently.
+
 ## v0.2.0 · experimental candidate
 
 ### Evaluation and distribution

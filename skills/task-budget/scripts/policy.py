@@ -12,7 +12,7 @@ def percent(value):
     try:
         number = Decimal(text)
     except InvalidOperation as error:
-        raise ValueError("Percentuale non valida") from error
+        raise ValueError("Invalid percentage") from error
     if not number.is_finite() or not 0 <= number <= 100:
         raise ValueError("Invalid percentage")
     if not number:
@@ -63,7 +63,7 @@ class Budget:
 
     def readings(self):
         for key, (duration, _) in self.windows.items():
-            label = {300: "5 ore", 10080: "7 giorni"}.get(duration, f"{duration} min")
+            label = {300: "5 hours", 10080: "7 days"}.get(duration, f"{duration} min")
             yield label, self.initial[key], self.current[key], self.targets[key]
 
     def update(self, snapshot, now, *, sparse=False):

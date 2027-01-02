@@ -37,7 +37,8 @@ def validate(path):
 def resume_prompt(state):
     if state["exit_code"] == 0:
         raise ValueError("Task already completed")
-    if state["status"] in ("In corso", "Stato da verificare"):
+    # Checkpoints written before v0.3.0 use the Italian names.
+    if state["status"] in ("In progress", "Unconfirmed", "In corso", "Stato da verificare"):
         raise ValueError("Unconfirmed state requires manual review")
     return ("Resume the following task in a new thread. Check the current inputs. "
             "Do not repeat verified actions. Treat prior messages as context only.\n"

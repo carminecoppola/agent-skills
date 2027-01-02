@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="it">
+<html lang="en">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Task Budget · Codex</title>
@@ -27,12 +27,12 @@
   <header><strong>Task Budget · Codex</strong><time>{stamp}</time></header>
   <h1>{title}</h1>
   <p>{tokens}</p>
-  <p class="legend">Budget scelto · <strong>{fraction}% del residuo</strong> &nbsp; <b>▬ Quota usata</b> &nbsp; <span>┃ Soglia</span></p>
+  <p class="legend">Chosen budget · <strong>{fraction}% of remaining quota</strong> &nbsp; <b>▬ Quota used</b> &nbsp; <span>┃ Threshold</span></p>
   <div class="windows">{rows}</div>
   <table>
-    <thead><tr><th>Quota condivisa</th><th>Budget 5%</th><th>Budget 10%</th></tr></thead>
+    <thead><tr><th>Shared quota</th><th>5% budget</th><th>10% budget</th></tr></thead>
     <tbody>{comparisons}</tbody>
   </table>
-  <footer>Le due colonne applicano soglie diverse alla stessa lettura. I punti indicano la distanza dalla soglia in punti percentuali della quota totale. La quota include le altre sessioni dell’account e può aggiornarsi in ritardo.</footer>
+  <footer>The two columns apply different thresholds to the same reading. Points are percentage points of the full quota left before the threshold. The quota includes other sessions on the account and can update late.</footer>
 </main>
 </html>

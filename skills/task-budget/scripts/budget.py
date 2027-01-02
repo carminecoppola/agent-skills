@@ -25,15 +25,27 @@ def report(*args):
     print(*args, file=sys.stderr, flush=True)
 
 
+class Rejected(RuntimeError):
+    """A failed request. The raw Codex error is dropped because it can hold private data."""
+    def __init__(self, request):
+        super().__init__("Codex rejected a request")
+        self.request = request
+
+
 class Client:
     def __init__(self, focused=None):
         self.focused = focused
         self.repair = None
-        self.process = subprocess.Popen(
-            ["codex", "app-server", "--listen", "stdio://"],
-            stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
-            text=True, encoding="utf-8",
-        )
+        try:
+            self.process = subprocess.Popen(
+                ["codex", "app-server", "--listen", "stdio://"],
+                stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                text=True, encoding="utf-8",
+            )
+        except FileNotFoundError:
+            raise RuntimeError("Codex CLI not found on PATH. Check that 'codex --version' works here") from None
+        except OSError as error:
+            raise RuntimeError(f"Codex CLI could not start ({type(error).__name__})") from None
         self.messages = queue.Queue()
         self.sequence = 0
         self.isolated = False
@@ -67,13 +79,13 @@ class Client:
         if isinstance(message, tuple):
             return {"local_result": message[0]}
         if message is None:
-            raise RuntimeError("Codex disconnected or invalid frame")
+            raise RuntimeError("Codex App Server closed or sent an invalid message. Run --doctor and check that codex is signed in")
         if "method" in message and "id" in message:
             if message["method"] != "item/tool/call":
                 self.reply(message["id"], error={"code": -32601, "message": "Unsupported request"})
                 return {}
         if "error" in message:
-            raise RuntimeError("Codex RPC failed")
+            raise Rejected(message.get("id"))
         return message
 
     def reply(self, request, **payload):
@@ -84,7 +96,15 @@ class Client:
         request = self.send(method, params)
         deadline = time.monotonic() + 15
         while True:
-            message = self.next(max(0, deadline - time.monotonic()))
+            try:
+                message = self.next(max(0, deadline - time.monotonic()))
+            except queue.Empty:
+                raise RuntimeError(f"Codex did not answer {method} within 15 seconds") from None
+            except Rejected as error:
+                if error.request != request:
+                    raise
+                hint = ". Check that codex is signed in" if method == "account/rateLimits/read" else ""
+                raise RuntimeError(f"Codex rejected {method}{hint}") from None
             if message.get("method") == "item/tool/call" and "id" in message:
                 self.reply(message["id"], error={"code": -32600, "message": "Inactive turn"})
             if "method" not in message and message.get("id") == request and "result" in message:
@@ -122,15 +142,15 @@ def start_thread(client, settings):
 def read_quota(client, thread, on_event=None):
     response = client.call("account/rateLimits/read", {"threadId": thread}, on_event=on_event)
     if response.get("ordinaryUsageAllowed") is False:
-        raise ValueError("Included usage blocked")
+        raise ValueError("Codex reports that included usage is blocked for this account")
     buckets = response.get("rateLimitsByLimitId") or {}
     snapshot = buckets.get("codex") if buckets else response["rateLimits"]
     if not snapshot:
-        raise ValueError("Codex quota unavailable")
+        raise ValueError("Codex did not return a quota reading for this account")
     if snapshot.get("limitId") != "codex":
-        raise ValueError("Codex quota unavailable")
+        raise ValueError("Codex did not return a quota reading for this account")
     if snapshot.get("spendControlReached") is True or snapshot.get("rateLimitReachedType"):
-        raise ValueError("Account limit reached")
+        raise ValueError("The account limit is already reached")
     return snapshot
 
 
@@ -158,6 +178,7 @@ def observe_quota(data, guard, record):
         guard.stop("telemetry")
         return False
     complete = all(snapshot.get(key) for key in budget.windows)
+    guard.quota_read = guard.quota_read or complete
     if record:
         record.event("quota", windows=[key for key in budget.windows if snapshot.get(key)])
     return complete and before != budget.current
@@ -186,6 +207,7 @@ def monitor_turn(client, thread, prompt, record, worker, guard):
     observed_items = set()
     pending_read = None
     read_deadline = float("inf")
+    guard.grew = guard.quota_read = False
     deadline = time.monotonic() + guard.stale_seconds
     while True:
         now = time.monotonic()
@@ -199,7 +221,7 @@ def monitor_turn(client, thread, prompt, record, worker, guard):
                 raise RuntimeError("Turn status unconfirmed")
             if guard.reason and turn:
                 worker.cancel.set()
-                report("\nInterruzione richiesta ·", guard.reason)
+                report("\nInterruption requested ·", guard.reason)
                 stop = client.send("turn/interrupt", {"threadId": thread, "turnId": turn})
                 if record:
                     record.event("interrupt", cause=guard.reason)
@@ -233,13 +255,18 @@ def monitor_turn(client, thread, prompt, record, worker, guard):
                 return status, guard.last_usage
 
         if method == "account/rateLimits/updated":
-            if observe_quota(data, guard, record) and not stop:
+            if guard.progressed(observe_quota(data, guard, record)) and not stop:
                 deadline = time.monotonic() + guard.stale_seconds
         active = turn and data.get("threadId") == thread and data.get("turnId") == turn
         # Usage is cumulative for the thread, even when a previous turn reports late.
         prior = data.get("threadId") == thread and data.get("turnId") in guard.completed_turns
         if method == "thread/tokenUsage/updated" and (active or prior):
+            known = guard.tokens or 0
             observe_tokens(data, guard, record)
+            # Late usage from an earlier turn is not progress of this one.
+            guard.grew = guard.grew or bool(active and (guard.tokens or 0) > known)
+            if guard.progressed() and not stop:
+                deadline = time.monotonic() + guard.stale_seconds
             if active and pending_read and not guard.check() and time.monotonic() < min(deadline, read_deadline):
                 if guard.allow_read():
                     worker.dispatch(pending_read)
@@ -334,7 +361,7 @@ class TestWorker:
         code, output = result
         self.client.focused.test_result = code
         self.client.focused.write_proposal()
-        report(f"\nTest {self.client.focused.test_file} · uscita {code}")
+        report(f"\nTest {self.client.focused.test_file} · exit {code}")
         if self.record:
             self.record.event("test", exit_code=code)
             self.record.item({"type": "commandExecution", "id": self.pending["params"]["callId"],
@@ -386,11 +413,11 @@ def run_session(client, thread, budget, prompts, record=None, guard=None):
     guard.start()
     for index, prompt in enumerate(prompts, 1):
         if len(prompts) > 1:
-            report(f"\nTurno {index}/{len(prompts)}")
+            report(f"\nTurn {index}/{len(prompts)}")
         if record:
             record.turn = index
             record.event("start")
-            record.note("In corso")
+            record.note("In progress")
         status, usage = run_turn(client, thread, budget, prompt, record, guard)
         try:
             final = read_quota(client, thread, lambda msg: after_turn(msg, thread, guard, record))
@@ -407,10 +434,10 @@ def run_session(client, thread, budget, prompts, record=None, guard=None):
             record.note(status)
         if reached or guard.check() or status != "completed":
             if guard.check():
-                report("Limite osservato ·", guard.reason)
+                report("Observed limit ·", guard.reason)
             if index < len(prompts):
                 remaining = len(prompts) - index
-                report("Sessione chiusa ·", "1 messaggio non inviato" if remaining == 1 else f"{remaining} messaggi non inviati")
+                report("Session closed ·", "1 message not sent" if remaining == 1 else f"{remaining} messages not sent")
             return 2, status, usage
     return 0, status, usage
 
@@ -418,7 +445,7 @@ def run_session(client, thread, budget, prompts, record=None, guard=None):
 def positive(text):
     value = int(text)
     if value <= 0:
-        raise argparse.ArgumentTypeError("Usa un intero positivo")
+        raise argparse.ArgumentTypeError("Use a positive integer")
     return value
 
 
@@ -440,13 +467,13 @@ def preflight(args):
         if args.max_test_runs:
             focused.max_tests = args.max_test_runs
         mode = "focused-test" if args.test_file else "focused" if args.edit_file else "focused-read"
-        detail = f"{len(focused.files)} file, {sum(map(len, focused.contents.values()))} caratteri"
-        detail += " · dipendenze esterne richiedono un nuovo scope"
+        detail = f"{len(focused.files)} files, {sum(map(len, focused.contents.values()))} characters"
+        detail += " · external dependencies need a new scope"
     elif args.isolated:
-        mode, detail = "isolated", "Solo testo, nessuno strumento"
+        mode, detail = "isolated", "Text only, no tools"
     else:
         mode = "write" if args.write else "read"
-        detail = "Workspace · " + ("scrittura autorizzata" if args.write else "sola lettura")
+        detail = "Workspace · " + ("write access authorized" if args.write else "read-only")
     elapsed = time.perf_counter_ns() - start
     report("Preflight ·", mode, "·", detail, "·", elapsed, "ns")
     return focused, mode, elapsed
@@ -456,7 +483,7 @@ def doctor():
     """Inspect generated bindings without opening a thread or reading an account."""
     exe = shutil.which("codex")
     if not exe:
-        raise ValueError("Codex CLI non trovata")
+        raise ValueError("Codex CLI not found on PATH")
     version = subprocess.check_output([exe, "--version"], stderr=subprocess.DEVNULL, timeout=10)
     report(version.decode().strip())
     with tempfile.TemporaryDirectory() as folder:
@@ -475,46 +502,46 @@ def doctor():
             source = (root / f"{name}.ts").read_text(encoding="utf-8")
             missing.extend(field for field in fields if field not in source)
         if missing:
-            raise ValueError("Schema incompleto · " + ", ".join(missing))
-    report("Schema locale verificato · autenticazione e risposta runtime da verificare con --plan")
+            raise ValueError("Incomplete schema · " + ", ".join(missing))
+    report("Local schema verified · check sign-in and runtime responses with --plan")
     return 0
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Controlla la quota Codex durante una sessione.")
-    parser.add_argument("--report", type=Path, help="Salva un resoconto HTML locale")
-    parser.add_argument("--percent", default="5", help="Percentuale del residuo (predefinita 5)")
-    parser.add_argument("--doctor", action="store_true", help="Controlla lo schema CLI senza sessione")
-    parser.add_argument("--check", action="store_true", help="Leggi la quota senza avviare un turno")
+    parser = argparse.ArgumentParser(description="Watch the Codex quota during a session.")
+    parser.add_argument("--report", type=Path, help="Save a local HTML report")
+    parser.add_argument("--percent", default="5", help="Share of the remaining quota (default 5)")
+    parser.add_argument("--doctor", action="store_true", help="Check the CLI schema without a session")
+    parser.add_argument("--check", action="store_true", help="Read the quota without starting a turn")
     modes = parser.add_mutually_exclusive_group()
-    modes.add_argument("--isolated", action="store_true", help="Usa solo il testo fornito, senza strumenti")
-    modes.add_argument("--write", action="store_true", help="Consenti modifiche nel progetto corrente")
-    modes.add_argument("--edit-file", type=Path, action="append", help="Una sostituzione per file, ripetibile")
-    modes.add_argument("--repair-file", type=Path, action="append", help="Correzione isolata di funzioni Python")
-    parser.add_argument("--function", action="append", help="Nome esplicito, ripetibile")
-    parser.add_argument("--apply-tested", action="store_true", help="Applica la proposta solo dopo il test locale")
+    modes.add_argument("--isolated", action="store_true", help="Use only the supplied text, without tools")
+    modes.add_argument("--write", action="store_true", help="Allow edits in the current project")
+    modes.add_argument("--edit-file", type=Path, action="append", help="One replacement per file, repeatable")
+    modes.add_argument("--repair-file", type=Path, action="append", help="Isolated repair of Python functions")
+    parser.add_argument("--function", action="append", help="Explicit name, repeatable")
+    parser.add_argument("--apply-tested", action="store_true", help="Apply the proposal only after the local test")
     parser.add_argument("--adaptive", choices=["text", "files", "workspace"],
-                        help="Selezione deterministica in base allo scope dichiarato")
-    parser.add_argument("--preflight", action="store_true", help="Controllo locale, senza Codex o quota")
-    parser.add_argument("--test-file", type=Path, help="Test Python predefinito in sandbox macOS")
-    parser.add_argument("--reference", type=Path, action="append", default=[], help="File di sola lettura per --edit-file")
-    parser.add_argument("--plan", action="store_true", help="Mostra il piano senza generare token")
-    parser.add_argument("--history", action="append", type=Path, help="Traccia precedente per la stima")
-    parser.add_argument("--metrics", type=Path, help="Nuova traccia JSON senza prompt o percorsi")
-    parser.add_argument("--checkpoint", type=Path, help="Nuovo promemoria locale con dati privati")
-    parser.add_argument("--follow-up", action="append", default=[], help="Messaggio successivo nello stesso thread")
+                        help="Deterministic selection from the declared scope")
+    parser.add_argument("--preflight", action="store_true", help="Local check, without Codex or quota")
+    parser.add_argument("--test-file", type=Path, help="Preselected Python test in the macOS sandbox")
+    parser.add_argument("--reference", type=Path, action="append", default=[], help="Read-only file for --edit-file")
+    parser.add_argument("--plan", action="store_true", help="Show the plan without generating tokens")
+    parser.add_argument("--history", action="append", type=Path, help="Earlier trace for the estimate")
+    parser.add_argument("--metrics", type=Path, help="New JSON trace without prompts or paths")
+    parser.add_argument("--checkpoint", type=Path, help="New local note with private data")
+    parser.add_argument("--follow-up", action="append", default=[], help="Next message in the same thread")
     parser.add_argument("prompt", nargs="?")
-    parser.add_argument("--stage", type=Path, help="Proposta privata, senza modifiche al progetto")
+    parser.add_argument("--stage", type=Path, help="Private proposal, without changing the project")
     local = parser.add_mutually_exclusive_group()
     local.add_argument("--diff", type=Path)
     local.add_argument("--apply", type=Path)
     local.add_argument("--rollback", type=Path)
     local.add_argument("--resume-check", type=Path)
-    parser.add_argument("--resume", type=Path, help="Nuovo thread da checkpoint JSON verificato")
+    parser.add_argument("--resume", type=Path, help="New thread from a verified JSON checkpoint")
     parser.add_argument("--model")
     parser.add_argument("--effort", choices=["minimal", "low", "medium", "high", "xhigh"], default="low")
     parser.add_argument("--max-tokens", type=positive)
-    parser.add_argument("--read-reserve", type=positive, help="Token da riservare prima di inviare i file")
+    parser.add_argument("--read-reserve", type=positive, help="Tokens to reserve before sending the files")
     parser.add_argument("--max-seconds", type=positive)
     parser.add_argument("--max-tool-calls", type=positive)
     parser.add_argument("--max-test-runs", type=positive, choices=range(1, 4))
@@ -524,17 +551,17 @@ def main():
     args = parser.parse_args()
     if args.doctor:
         if len(sys.argv) != 2:
-            parser.error("Usa --doctor da solo")
+            parser.error("Use --doctor alone")
         return doctor()
     if args.resume_check:
         if len(sys.argv) != 3 or args.prompt or args.check:
-            parser.error("Usa solo --resume-check e il checkpoint")
+            parser.error("Use only --resume-check and the checkpoint")
         state = recovery.validate(args.resume_check)
-        report("Input verificati ·", state["status"], "·", state["verification"])
+        report("Inputs verified ·", state["status"], "·", state["verification"])
         return 0
     if args.resume:
         if args.prompt or args.follow_up or args.check or args.write or args.edit_file or args.reference or args.adaptive:
-            parser.error("La ripresa richiede solo il checkpoint e nuovi limiti")
+            parser.error("Resuming takes only the checkpoint and new limits")
         state = recovery.validate(args.resume)
         args.prompt = recovery.resume_prompt(state)
         if state["mode"] == "isolated":
@@ -544,50 +571,50 @@ def main():
             args.reference = [Path(name) for name in state["files"]]
     if args.diff or args.apply or args.rollback:
         if len(sys.argv) != 3 or args.prompt or args.check:
-            parser.error("Usa solo l'operazione locale e il file della proposta")
+            parser.error("Use only the local operation and the proposal file")
         if args.diff:
             staging.diff(staging.load(args.diff))
         else:
             staging.apply(args.apply or args.rollback, rollback=bool(args.rollback))
-            report("Rollback completato" if args.rollback else "Proposta applicata")
+            report("Rollback completed" if args.rollback else "Proposal applied")
         return 0
     if args.repair_file:
         if not args.test_file or not args.stage or not args.max_tokens:
-            parser.error("--repair-file richiede --test-file, --stage e --max-tokens")
+            parser.error("--repair-file requires --test-file, --stage and --max-tokens")
         if args.follow_up or args.adaptive or args.resume or args.max_test_runs or args.read_reserve:
-            parser.error("La correzione isolata usa un solo turno e un solo test locale")
+            parser.error("The isolated repair uses a single turn and a single local test")
         if args.apply_tested and (args.plan or args.preflight):
-            parser.error("Applicazione disponibile solo durante la correzione")
+            parser.error("Applying is available only during the repair")
     elif args.function or args.apply_tested:
-        parser.error("--function e --apply-tested richiedono --repair-file")
+        parser.error("--function and --apply-tested require --repair-file")
     if args.stage and not args.repair_file and (not args.edit_file or args.plan):
-        parser.error("--stage richiede un turno con --edit-file")
+        parser.error("--stage requires a turn with --edit-file")
     if args.read_reserve and (not args.max_tokens or not (args.edit_file or args.reference)):
-        parser.error("--read-reserve richiede --max-tokens e file autorizzati")
+        parser.error("--read-reserve requires --max-tokens and authorized files")
     if args.max_test_runs and not args.test_file:
-        parser.error("--max-test-runs richiede --test-file")
+        parser.error("--max-test-runs requires --test-file")
     if args.check == bool(args.prompt):
-        parser.error("Scegli --check oppure inserisci un prompt")
+        parser.error("Choose --check or enter a prompt")
     if args.check and args.follow_up:
-        parser.error("--follow-up richiede un prompt iniziale")
+        parser.error("--follow-up requires an initial prompt")
     if args.check and args.plan:
-        parser.error("--plan richiede un prompt")
+        parser.error("--plan requires a prompt")
     if (args.test_file or (args.reference and args.adaptive != "files")) and not (args.edit_file or args.repair_file):
-        parser.error("--reference e --test-file richiedono --edit-file")
+        parser.error("--reference and --test-file require --edit-file")
     if (args.edit_file or args.reference) and args.follow_up:
-        parser.error("--edit-file gestisce un solo turno")
+        parser.error("--edit-file handles a single turn")
     if args.preflight and (args.check or args.plan or args.report or (args.stage and not args.repair_file)):
-        parser.error("--preflight è un controllo locale autonomo")
+        parser.error("--preflight is a separate local check")
     if (args.check or args.plan or args.preflight) and (args.metrics or args.checkpoint):
-        parser.error("Le tracce richiedono una sessione attiva")
+        parser.error("Traces require an active session")
     paths = [path.resolve() for path in (args.report, args.metrics, args.checkpoint, args.stage) if path]
     if len(set(paths)) != len(paths) or any(path.exists() or not path.parent.is_dir() for path in paths):
-        parser.error("Indica file nuovi e distinti in cartelle esistenti")
+        parser.error("Choose new, distinct files in existing folders")
     if any(path and path.is_symlink() for path in (args.report, args.metrics, args.checkpoint, args.stage)):
-        parser.error("I file di output devono essere nuovi")
+        parser.error("Output files must be new")
     fraction = percent(args.percent)
     if not fraction:
-        parser.error("La percentuale deve essere positiva")
+        parser.error("The percentage must be positive")
     repair = None
     if args.repair_file:
         started = time.perf_counter_ns()
@@ -595,11 +622,11 @@ def main():
         focused, mode = None, "repair"
         args.isolated = True
         preflight_ns = time.perf_counter_ns() - started
-        report("Preflight · repair ·", ", ".join(repair.selected), "·", len(repair.prompt), "caratteri")
+        report("Preflight · repair ·", ", ".join(repair.selected), "·", len(repair.prompt), "characters")
     else:
         focused, mode, preflight_ns = preflight(args)
     if args.preflight:
-        report("Quota e disponibilità del server da verificare con --plan")
+        report("Check the quota and server availability with --plan")
         return 0
     client = Client(focused)
     client.repair = repair
@@ -651,7 +678,7 @@ def main():
         limits["max_test_runs"] = 1 if repair else focused.max_tests if focused and focused.test_file else None
         if repair:
             limits["apply_tested"] = args.apply_tested
-        report("Modalità", mode, "·", session["model"], "·", json.dumps(limits))
+        report("Mode", mode, "·", session["model"], "·", json.dumps(limits))
         if args.plan:
             if args.report:
                 save_report(args.report, budget, "check", None)
@@ -668,32 +695,32 @@ def main():
             if repair and result == 0:
                 result, output = repair.verify_proposal(args.apply_tested, record, guard)
                 if repair.test_result is not None:
-                    report("Test locale · uscita", repair.test_result, output)
+                    report("Local test · exit", repair.test_result, output)
                 if guard.reason:
-                    report("Limite osservato ·", guard.reason)
+                    report("Observed limit ·", guard.reason)
                 if result == 0:
-                    report("Correzione applicata" if args.apply_tested else "Proposta verificata · usa --diff")
+                    report("Repair applied" if args.apply_tested else "Proposal verified · use --diff")
                 else:
-                    report("Proposta incompleta · solo revisione")
+                    report("Incomplete proposal · review only")
                 if record and repair.test_result is not None:
                     record.item({"type": "commandExecution", "id": "local-test", "status": "completed",
                                  "command": str(repair.test_file), "exitCode": repair.test_result})
         except (RuntimeError, ValueError, KeyError, TypeError, queue.Empty, OSError, KeyboardInterrupt):
             if record:
                 record.event("unconfirmed", cause=guard.reason)
-                record.note("Stato da verificare")
+                record.note("Unconfirmed")
             raise
         if focused and focused.targets and not focused.changed:
-            report("Nessuna modifica proposta")
+            report("No edit proposed")
             result = 2
         if focused and args.test_file and focused.test_result != 0:
-            report("Test finale non eseguito" if not focused.test_runs else "Test finale mancante o fallito")
+            report("Final test not run" if not focused.test_runs else "Final test missing or failed")
             result = 2
         if focused:
             focused.verify_workspace()
             if args.stage and focused.changed:
                 focused.write_proposal(ready=result == 0)
-                report("Proposta locale · esamina con --diff" if result == 0 else "Proposta incompleta · solo revisione")
+                report("Local proposal · review with --diff" if result == 0 else "Incomplete proposal · review only")
         if record:
             record.event("finish", status=status, tokens=guard.tokens, cause=guard.check(), exit_code=result)
             record.exit_code = result
@@ -705,10 +732,29 @@ def main():
         client.close()
 
 
+def explain(error):
+    """Name the cause without printing file contents or raw Codex messages."""
+    if isinstance(error, OSError):
+        name = Path(error.filename).name if isinstance(error.filename, (str, Path)) else None
+        return f"{error.strerror or type(error).__name__}" + (f" · {name}" if name else "")
+    if isinstance(error, json.JSONDecodeError):
+        return "A local file or Codex response is not valid JSON"
+    if isinstance(error, UnicodeError):
+        return "A local file is not valid UTF-8 text"
+    if isinstance(error, SyntaxError):
+        return "A Python file or proposed function has a syntax error"
+    if isinstance(error, subprocess.SubprocessError):
+        return "The Codex CLI check failed or timed out"
+    if isinstance(error, (KeyError, TypeError)):
+        return "A Codex response or local file has missing or unexpected fields. Run --doctor"
+    if isinstance(error, queue.Empty):
+        return "Codex did not answer in time"
+    return str(error)
+
+
 if __name__ == "__main__":
     try:
         sys.exit(main())
-    except (OSError, KeyError, TypeError, queue.Empty, UnicodeError, json.JSONDecodeError, subprocess.SubprocessError, SyntaxError):
-        sys.exit("Controllo del budget non disponibile · verifica file e protocollo")
-    except (ValueError, RuntimeError) as error:
-        sys.exit(f"Controllo del budget non disponibile · {error}")
+    except (OSError, KeyError, TypeError, queue.Empty, subprocess.SubprocessError, SyntaxError,
+            ValueError, RuntimeError) as failure:
+        sys.exit(f"Budget control unavailable · {explain(failure)}")

@@ -1,6 +1,6 @@
 # task-budget
 
-Use the skill in a regular Codex chat for concise, budget-aware work. Run the optional Python controller for a separate session with automatic interruption on observed quota thresholds.
+Use the skill in an existing chat for advisory guidance. Start a native Codex TUI with an absolute rollout budget, or use the separate Python controller for observed account thresholds and Focused Editing.
 
 ## Install
 
@@ -16,6 +16,36 @@ mkdir .agents/skills/task-budget && \
 
 For a minimal installation keep SKILL.md, README.md, ARCHITECTURE.md, scripts/ and LICENSE. The evals directory contains the optional research suite. Open a new Codex chat and invoke `$task-budget` with the task and budget. For updates, move the old copy outside all skill search paths, then install the reviewed replacement. To uninstall, move the directory out of `.agents/skills/` and open a new chat. Keep checkpoints and proposals separate.
 
+## Command line
+
+On macOS or Linux, from the project root after installation, expose the optional command without editing your shell configuration. Use a new link and keep the installed skill directory in place.
+
+```sh
+mkdir -p "$HOME/.local/bin"
+ln -s "$PWD/.agents/skills/task-budget/scripts/task-budget" "$HOME/.local/bin/task-budget"
+export PATH="$HOME/.local/bin:$PATH"
+task-budget status
+task-budget advisory --percent 5
+task-budget managed --preflight --adaptive text --percent 5 "Check the change"
+```
+
+On Windows, use `python -B .agents/skills/task-budget/scripts/activation.py status`. The `managed` subcommand forwards its arguments to the existing controller. The original `scripts/budget.py` commands remain available. On uninstall, remove the link you created before moving the skill directory. Check its target with `readlink` first. The PATH change lasts for this shell only.
+
+## Native session
+
+```sh
+task-budget codex --doctor
+task-budget codex --budget-units 15000 --cd . --no-alt-screen
+```
+
+The doctor checks the CLI version, embedded TUI flags and feature activation with `features list`. It opens no TUI and reads no account quota. For a different project, use the same `--cd` on both commands. The launcher accepts `--model`, `--cd`, `--no-alt-screen` and an optional initial prompt. It passes settings only to this invocation and keeps the normal Codex approval policy. Use a fresh session. The launcher starts no supervisory model or RPC client.
+
+The reviewed versions are Codex CLI `0.180.0-alpha.5.1` and `0.180.0`. The first passed local CLI diagnostics on macOS and the [pinned App Server test](https://github.com/carminecoppola/agent-skills/actions/runs/53184943460) on Linux. The stable version has matching accounting and gate logic in the [source](https://github.com/openai/codex/blob/cc8ab2ea5654c15673ca3095fee461c88429a0c3/codex-rs/core/src/rollout_budget.rs#L114-L165). Its binary and interactive enforcement on both versions remain unverified. The feature is under development. The launcher refuses unknown versions, missing flags and disabled features. Use `task-budget advisory --percent 5` for an explicit guidance preview.
+
+The budget applies to the session. With unit weights, the fallback charge is uncached input plus output. A provider can supply its own units, and hooks can add charges. The gate checks posted usage after a response. Exactly reaching the limit can still allow more work. In-flight requests can overshoot. This setting does not reserve account quota, restrict the context window or guarantee a token ceiling. The launcher disables budget reminders in the model context. [Accounting and gate](https://github.com/openai/codex/blob/60f833706f78dd3b923817d27484e6c6b1d79684/codex-rs/core/src/rollout_budget.rs#L114-L165)
+
+The launcher refuses `codex --percent 5` before probing the CLI. A percentage guard would require a reliable account baseline, fresh readings for each window and a native check before admitting the next request. The existing skill cannot arm this mechanism inside an already running chat. Exit code 2 signals invalid arguments and 3 signals an unavailable native mode. Once launched, the TUI supplies the exit status.
+
 ## Quickstart
 
 Run the examples from the target project root after installation. Use a disposable project for the sample below. The controller needs Python 3.10+, a signed-in Codex CLI on PATH and a compatible App Server. The local preflight needs only Python. The doctor checks the installed CLI schema without a turn. Check reads account quota and plan checks a fresh thread without generating tokens.
@@ -28,19 +58,19 @@ python3 -B "$budget" --check
 python3 -B "$budget" --plan --percent 5 "Review the latest change for regressions"
 ```
 
-**Advisory chat.** Start `codex` in the project, select `$task-budget` or use `/skills` in the CLI or IDE extension. Enter the following in the chat. The existing session can follow the instructions and report available measurements. Automatic interruption requires a separate managed session. See [skill discovery](https://learn.chatgpt.com/docs/build-skills).
+**Advisory chat.** Start `codex` in the project, select `$task-budget` or use `/skills` in the CLI or IDE extension. Enter the following in the chat. The existing session can follow the instructions and report available measurements. For account-based interruption, explicitly start a separate managed session. See [skill discovery](https://learn.chatgpt.com/docs/build-skills).
 
 ```text
 $task-budget Review the latest diff for one regression. Use 5% of remaining quota as a planning target. Do not start another session.
 ```
 
-**Managed Workspace.** The following commands spend quota. Run directly in your terminal to avoid a supervising AI turn. A controller started from a chat opens another thread. Both the supervising conversation and managed work can consume resources. The reported thread tokens cover the managed work only. The first example is read-only. Use the second only for authorized workspace edits.
+**Managed Workspace.** The following commands spend quota. Run directly in your terminal to avoid a supervising AI turn. A controller started from a chat opens another thread. Both the supervising conversation and managed work can consume resources. The reported thread tokens cover the managed work only. The first example is read-only. Use the second only for authorized workspace edits. The token threshold counts cached input again on every model call. The recorded [workspace repairs](evals/README.md) used 50,258 to 56,731 tokens on small tasks, and a 15,000 threshold would have stopped every traced one after its first tool calls. Choose a higher value for larger projects.
 
 ```sh
 notes="$(mktemp -d ../task-budget.XXXXXXXX)"
-python3 -B "$budget" --percent 5 --max-tokens 15000 --max-seconds 120 \
+python3 -B "$budget" --percent 5 --max-tokens 70000 --max-seconds 120 \
   "Review the latest diff for one regression"
-python3 -B "$budget" --write --percent 5 --max-tokens 15000 --max-seconds 120 \
+python3 -B "$budget" --write --percent 5 --max-tokens 70000 --max-seconds 120 \
   --checkpoint "$notes/workspace.md" "Fix the failing regression test and summarize the changes"
 ```
 
@@ -103,7 +133,7 @@ python3 .agents/skills/task-budget/scripts/budget.py --plan --adaptive text \
 | `--read-reserve` | Optional focused read gate with `--max-tokens`. Reserve a user-estimated next step before sending files. If the estimate exceeds the whole budget, stop immediately. Otherwise wait up to one second for the first usage event and stop on missing telemetry or insufficient headroom. See the [live timeout experiment](evals/runs/preventive-5f0ffae/README.md). |
 | `--max-tool-calls` | Allow N calls, reject the next focused request. Workspace tools are observed through selected item starts and may already be running. |
 | `--max-test-runs` | One to three focused test starts, default three. |
-| `--stale-seconds` | Default 30 seconds per turn without a complete changed quota reading. Repeats and partial readings do not refresh this timer. |
+| `--stale-seconds` | Default 30 seconds per turn without progress. Progress is a changed complete quota reading, or growing tokens together with a complete reading. Repeats and partial readings alone do not refresh this timer. Nothing is reported while a command runs or a long answer is generated, so set it above the longest step you expect. |
 | `--model`, `--effort` | Request a model and reasoning level. Default effort low. Availability depends on server and model. |
 
 The adaptive selector uses explicit scope, file availability and size. It does not infer permissions from the prompt. History informs the preview. Quota and guard checks can prevent execution. See [architecture](ARCHITECTURE.md) for telemetry and limits.
@@ -169,9 +199,9 @@ The local checkpoint records the goal, the latest completed message, observed fi
 
 ## Measurement and limits
 
-For each available plan window the controller fixes a threshold at startup. With 20% used and a 5% budget, the threshold is 24% used. The first window to reach its threshold triggers an interruption request. The controller also requests interruption after 30 seconds without a complete changed quota update by default. A turn can finish before the first update or during interruption. Plan usage is shared across sessions, and a displayed change of zero can hide consumption.
+For each available plan window the controller fixes a threshold at startup. With 20% used and a 5% budget, the threshold is 24% used. The first window to reach its threshold triggers an interruption request. The controller also requests interruption after 30 seconds without observed progress by default. A turn can finish before the first update or during interruption. Plan usage is shared across sessions, and a displayed change of zero can hide consumption. Whole-number readings are coarse when little quota is left. With 95% used, a 5% budget can only stop at 96%, which is 20% of what is left. The controller warns when this at least doubles the chosen share. Use `--max-tokens` for a finer limit.
 
-The controller writes model text to stdout and an Italian summary to stderr. Add `--report budget.html` to save a standalone HTML report alongside the terminal summary. Choose a new file name. The report compares 5% and 10% thresholds against the same account reading. The effective quota target also reflects any configured reserve.
+The controller writes model text to stdout and a short summary to stderr. Add `--report budget.html` to save a standalone HTML report alongside the terminal summary. Choose a new file name. The report compares 5% and 10% thresholds against the same account reading. The effective quota target also reflects any configured reserve.
 
 Exit code 0 means the turn completed below the observed thresholds and any required verification passed. Code 2 indicates interruption, an incomplete turn, a reached threshold, missing token events with a token limit, a focused editing session with no proposed edit or a missing or failed requested test. Code 1 indicates a controller error, unavailable quota or unconfirmed status.
 

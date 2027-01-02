@@ -1,0 +1,74 @@
+name: M8-P0.1 Native budget experiment
+on:
+  push:
+    branches: [experiment/native-budget-ci]
+    paths:
+      - .github/workflows/m8-native-budget.yml
+      - .github/m8/**
+permissions:
+  contents: read
+jobs:
+  native-budget:
+    if: github.repository == 'carminecoppola/agent-skills' && (github.event.created || contains(github.event.head_commit.message, '[m8-ci]'))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    env:
+      M8_IMAGE: tb-m8:${{ github.run_id }}-${{ github.run_attempt }}
+    steps:
+      - name: A · Checkout official source
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          repository: openai/codex
+          ref: 60f833706f78dd3b923817d27484e6c6b1d79684
+          persist-credentials: false
+          fetch-depth: 1
+      - name: A · Verify the revision before loading upstream actions
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = 60f833706f78dd3b923817d27484e6c6b1d79684
+          test -z "$(git status --porcelain)"
+          test ! -e ci
+      - name: A · Checkout the reviewed experiment only
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          ref: ${{ github.sha }}
+          path: ci
+          sparse-checkout: .github/m8
+          persist-credentials: false
+          fetch-depth: 1
+      - name: A · Stage the reviewed inputs
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git -C ci rev-parse HEAD)" = "$GITHUB_SHA"
+          cp ci/.github/m8/{Dockerfile,prepare.sh,isolated.sh,inside.sh,native-budget.patch,m8_native_budget.rs} ci/
+      - name: A · Install Linux build prerequisites
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+            build-essential pkg-config libcap-dev libasound2-dev libssl-dev clang libclang-dev \
+            protobuf-compiler cmake ninja-build
+      - name: A · Fetch and verify the upstream V8 archive and bindings
+        uses: ./.github/actions/setup-rusty-v8
+        with:
+          target: x86_64-unknown-linux-gnu
+      - name: A · Compile only the integration target and prepare the test image
+        shell: bash
+        run: bash ci/prepare.sh
+      - name: B · Run the isolated fixture
+        shell: bash
+        run: |
+          set -euo pipefail
+          env -i PATH=/usr/bin:/bin HOME="$RUNNER_TEMP" RUNNER_TEMP="$RUNNER_TEMP" \
+            GITHUB_ACTIONS=true RUNNER_ENVIRONMENT="$RUNNER_ENVIRONMENT" \
+            M8_IMAGE="$M8_IMAGE" /bin/bash ci/isolated.sh
+      - name: Remove the disposable image
+        if: always()
+        shell: bash
+        run: |
+          if docker image inspect "$M8_IMAGE" >/dev/null 2>&1; then
+            docker image rm "$M8_IMAGE"
+          fi

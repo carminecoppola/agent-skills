@@ -21,6 +21,8 @@ class Guard:
         self.last_usage = None
         self.completed_turns = set()
         self.usage_turns = set()
+        self.grew = False
+        self.quota_read = False
         self.reserves = {}
         for minutes, reserve in ((300, reserve_5h), (10080, reserve_week)):
             if reserve is None:
@@ -67,6 +69,13 @@ class Guard:
         if self.max_tokens and total >= self.max_tokens:
             self.stop("tokens")
         return self.reason
+
+    def progressed(self, changed=False):
+        """Report progress once. Growing tokens count only alongside a complete quota reading, changed or not."""
+        if not changed and not (self.grew and self.quota_read):
+            return False
+        self.grew = self.quota_read = False
+        return True
 
     def allow_read(self):
         if self.tokens is None:

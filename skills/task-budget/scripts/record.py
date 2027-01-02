@@ -78,40 +78,40 @@ class Record:
         kind = item["type"]
         if kind == "fileChange":
             paths = ", ".join(change["path"] for change in item["changes"])
-            self.actions[item["id"]] = f"Modifica ({item['status']}) · {paths}"
+            self.actions[item["id"]] = f"Edit ({item['status']}) · {paths}"
         elif kind == "commandExecution":
             self.actions[item["id"]] = (
-                f"Comando ({item['status']}, uscita {item.get('exitCode')}) · {item['command']}"
+                f"Command ({item['status']}, exit {item.get('exitCode')}) · {item['command']}"
             )
         elif kind == "agentMessage":
             self.last = item["text"]
         else:
             return
-        self.note("In corso")
+        self.note("In progress")
 
     def note(self, status):
         if not self.checkpoint:
             return
-        actions = "\n".join(self.actions.values()) or "Nessuna modifica o comando segnalato."
+        actions = "\n".join(self.actions.values()) or "No edit or command reported."
         pending = self.prompts[self.turn:] if status in ("completed", "completed_after_request") else self.prompts[self.turn - 1:]
-        next_step = pending[0] if pending else "Verifica il risultato e i test prima di proseguire."
+        next_step = pending[0] if pending else "Check the result and the tests before continuing."
         if self.data["mode"] == "repair" and self.exit_code is not None:
             proposal = next((e for e in reversed(self.data["events"]) if e["kind"] == "proposal"), None)
             if self.exit_code:
-                next_step = "Verifica il limite e il test locale. Controlla la proposta, se presente, prima di riprovare."
+                next_step = "Check the limit and the local test. Review the proposal, if any, before trying again."
             elif proposal and proposal["applied"]:
-                next_step = "Correzione applicata. Controlla il diff e le eventuali verifiche di progetto mancanti."
+                next_step = "Repair applied. Review the diff and run any missing project checks."
             else:
-                next_step = "Controlla la proposta con --diff. Applica con --apply solo dopo la revisione."
-        quota = "\n".join(f"{label} · {current}% usato, soglia {target}%"
+                next_step = "Review the proposal with --diff. Use --apply only after the review."
+        quota = "\n".join(f"{label} · {current}% used, threshold {target}%"
                           for label, _, current, target in self.budget.readings())
         if self.checkpoint.path.suffix == ".json":
             from recovery import digest
             tools = self.focused
             files = {name: digest(value) for name, value in tools.originals.items()} if tools else {}
-            verification = ("Test non richiesto" if not tools or not tools.test_file else
-                            "Test finale mancante" if tools.test_result is None else
-                            f"Test finale · uscita {tools.test_result}")
+            verification = ("Test not requested" if not tools or not tools.test_file else
+                            "Final test missing" if tools.test_result is None else
+                            f"Final test · exit {tools.test_result}")
             state = {
                 "version": 1, "workspace": str(Path.cwd()), "mode": self.data["mode"],
                 "status": status, "exit_code": self.exit_code, "goal": self.prompts[0],
@@ -122,22 +122,22 @@ class Record:
             }
             self.checkpoint.write(json.dumps(state, indent=2, ensure_ascii=False) + "\n")
             return
-        text = f"""# Task Budget · Punto di ripresa
+        text = f"""# Task Budget · Recovery note
 
-Stato · {status} | Turno {self.turn}/{len(self.prompts)}
+Status · {status} | Turn {self.turn}/{len(self.prompts)}
 {quota}
 
-## Obiettivo
+## Goal
 {self.prompts[0]}
 
-## Operazioni segnalate da Codex
+## Actions reported by Codex
 {actions}
 
-## Ultimo messaggio completato
-{self.last or "Nessun messaggio completato."}
+## Last completed message
+{self.last or "No completed message."}
 
-## Ripresa manuale
-Controlla le modifiche locali e l'esito dei comandi. Usa questo promemoria in una nuova sessione.
+## Manual recovery
+Check the local changes and command results. Use this note in a new session.
 {next_step}
 """
         self.checkpoint.write(text)
@@ -147,26 +147,26 @@ def preview(budget, prompts, mode, model, history=None):
     """Conservative scope guidance. Never convert tokens into plan percentages."""
     margins = [margin(target, initial) for _, initial, _, target in budget.readings()]
     tight = min(margins) <= 1
-    print(f"Priorità · {prompts[0]}", file=sys.stderr)
+    print(f"Priority · {prompts[0]}", file=sys.stderr)
     if mode == "repair":
-        scope = "Funzioni selezionate, un turno isolato e un test locale su copia."
+        scope = "Selected functions, one isolated turn and one local test on a copy."
     elif mode == "isolated":
-        scope = "Analisi del testo fornito. Per verificare sul progetto servono file e strumenti."
+        scope = "Analysis of the supplied text. Checking it against the project needs files and tools."
     elif mode == "focused-read":
-        scope = "Analisi dei soli file autorizzati, senza modifiche."
+        scope = "Analysis of the authorized files only, without edits."
     elif mode == "focused-test":
-        scope = "Una modifica per file autorizzato, con test Python in sandbox."
+        scope = "One edit per authorized file, with a sandboxed Python test."
     elif mode == "focused":
-        scope = "Una modifica mirata ai file autorizzati. Verifica e test dopo la revisione."
+        scope = "One focused edit per authorized file. Verify and test after the review."
     elif mode == "write":
-        scope = "Diagnosi e test mirato. Correzione e verifica estesa dipendono dal margine."
+        scope = "Diagnosis and a focused test. The fix and wider checks depend on the margin."
     else:
-        scope = "Diagnosi e verifica in sola lettura. Le modifiche richiedono una sessione con scrittura."
+        scope = "Read-only diagnosis and checks. Edits need a session with write access."
     print(scope, file=sys.stderr)
     if tight:
-        print("Margine di un punto o meno. Una singola variazione può esaurirlo.", file=sys.stderr)
+        print("Margin of one point or less. A single change can use it up.", file=sys.stderr)
     if len(prompts) > 1:
-        print(f"Altri {len(prompts)-1} messaggi subordinati alle letture intermedie.", file=sys.stderr)
+        print(f"Follow-up messages that depend on the readings in between: {len(prompts)-1}.", file=sys.stderr)
     samples = []
     for path in history or []:
         data = json.loads(path.read_text())
@@ -177,10 +177,10 @@ def preview(budget, prompts, mode, model, history=None):
             if events[-1]["status"] == "completed" and events[-1]["turn"] == len(prompts) and events[-1].get("tokens") is not None:
                 samples.append(events[-1]["tokens"])
     if len(samples) == 1:
-        print(f"Storico · Una sessione comparabile ha usato {samples[0]} token. "
-              "Dati insufficienti per una previsione.", file=sys.stderr)
+        print(f"History · One comparable session used {samples[0]} tokens. "
+              "Not enough data for an estimate.", file=sys.stderr)
     elif samples:
-        print(f"Storico · {len(samples)} sessioni con stesso modello, modalità e numero di turni, "
-              f"{min(samples)}–{max(samples)} token. Consumo della quota incerto.", file=sys.stderr)
+        print(f"History · {len(samples)} sessions with the same model, mode and number of turns, "
+              f"{min(samples)}–{max(samples)} tokens. Quota use uncertain.", file=sys.stderr)
     else:
-        print("Stima del consumo indisponibile · Nessuno storico comparabile.", file=sys.stderr)
+        print("No usage estimate · No comparable history.", file=sys.stderr)

@@ -80,7 +80,11 @@ def privacy():
         require(not path.is_symlink(), f"Unexpected link: {path.name}")
         if not path.is_file():
             continue
-        require(path.suffix in {".md", ".py", ".html", ".json", ".patch", ".txt"}
+        ci_files = {".github/workflows/m8-native-budget.yml", ".github/m8/Dockerfile",
+                    ".github/m8/inside.sh", ".github/m8/isolated.sh", ".github/m8/prepare.sh",
+                    ".github/m8/m8_native_budget.rs", ".github/m8/native-budget.patch"}
+        require((path.suffix in {".md", ".py", ".html", ".json", ".patch", ".txt"}
+                 or path == skill / "scripts/task-budget" or path.relative_to(root).as_posix() in ci_files)
                 and path.name not in {"resume.md", "resume.json", "budget.html"},
                 f"Unexpected artifact: {path.name}")
         data = path.read_bytes()
@@ -126,6 +130,13 @@ def install():
             if path.is_file():
                 require(path.read_bytes() == (target / path.relative_to(skill)).read_bytes(), "Copy mismatch")
         cli = [*py, str(target / "scripts/budget.py")]
+        entry = [*py, str(target / "scripts/task-budget")]
+        require(b"Advisory" in run(*entry, "advisory", "--percent", "5", cwd=project),
+                "Advisory preview failed")
+        run(*entry, "managed", "--help", cwd=project)
+        run(*entry, "advisory", "--percent", "0", cwd=project, expected=2)
+        run(*entry, "codex", "--percent", "5", cwd=project, expected=3)
+        run(*entry, "codex", "--help", cwd=project)
         (project / "app.py").write_text("def clamp(x): return x\n")
         run(*cli, "--help", cwd=project)
         for opts in (["--adaptive", "text"], ["--edit-file", "app.py"], ["--write"]):

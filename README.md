@@ -1,8 +1,19 @@
 # Agent Skills
 
-**Budget-Aware Agent Execution for Codex · experimental v0.2.0.** A small repair can repeatedly send a large workspace context to a model. Account quota can also change while a task is running. [task-budget](skills/task-budget/README.md) restricts inputs and tools, watches observed limits and preserves a recovery point for review.
+**Budget-Aware Agent Execution for Codex · v0.3.0 experimental candidate.** A small repair can repeatedly send a large workspace context to a model. Account quota can also change while a task is running. [task-budget](skills/task-budget/README.md) restricts inputs and tools, watches observed limits and preserves a recovery point for review.
 
-Use `$task-budget` for guidance in a chat. For automatic intervention, the optional Python controller manages its own Codex App Server session. It can ask Codex to interrupt a turn, skip follow-ups and hold a proposed patch for review. Usage dashboards help plan work. This controller acts on events during the managed session.
+Use `$task-budget` for guidance in a chat. [Install the command](skills/task-budget/README.md#command-line) for a local preview or a separate managed session. The controller can request interruption on observed thresholds, skip follow-ups and stage a patch. Focused Editing limits the files available to that controller.
+
+## Native budget for a single Codex TUI
+
+```sh
+task-budget codex --doctor
+task-budget codex --budget-units 15000
+```
+
+The launcher requests Codex's experimental `rollout_budget` for one interactive session. It uses the official CLI with `--no-daemon` and per-invocation settings. The native gate can prevent further work after an observed charge exceeds the limit. The current request can overshoot. [Usage and compatibility](skills/task-budget/README.md#native-session)
+
+**Account percentages are advisory in a chat.** `task-budget codex --percent 5` exits with code 3 before launching Codex. Account usage is shared across sessions and the runtime exposes no verified conversion from a remaining quota percentage to rollout units. For observed account thresholds use an explicitly separate Managed Session.
 
 ## Try it offline
 
@@ -10,7 +21,8 @@ From a checkout, use Git and Python 3.10+ on Linux or Python 3.13+ on macOS. The
 
 ```sh
 python3 -B skills/task-budget/evals/demo.py
-python3 -B skills/task-budget/scripts/budget.py --preflight --adaptive text "Check a calculation"
+python3 -B skills/task-budget/scripts/task-budget advisory --percent 5
+python3 -B skills/task-budget/scripts/task-budget managed --preflight --adaptive text "Check a calculation"
 ./scripts/check.sh
 ```
 
@@ -34,6 +46,8 @@ python3 -B .agents/skills/task-budget/scripts/budget.py --preflight --adaptive t
 Open a new Codex chat and ask `$task-budget Review this function using 5% of my remaining quota` for advisory guidance. For a managed run, start with the [controller quickstart](skills/task-budget/README.md#quickstart). The live controller requires a signed-in CLI and a compatible App Server. A 5% budget with 20% of a window already used sets a threshold of 24% used. A second window can stop the run earlier.
 
 ## Measured results
+
+The [native integration test](https://github.com/carminecoppola/agent-skills/actions/runs/53184943460) used the real App Server at `60f8337` with a simulated HTTP provider. The control completed after two requests. With enforcement, the first response accounted for 35 units against a limit of 30. The server reported `sessionBudgetExceeded` and the provider received one request. This verifies the server behavior for that fixture. Interactive TUI enforcement and subscription savings remain unverified.
 
 Two historical comparisons on macOS, Codex CLI 0.180.0-alpha.5.1, gpt-6.2-sol, low reasoning. Each mode ran once per task. Both outputs passed independent checks.
 

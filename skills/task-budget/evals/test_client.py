@@ -128,7 +128,7 @@ class CLITests(unittest.TestCase):
             run.assert_called_once()
             self.assertIn("a + b", self.target.read_text())
             state = json.loads(Path("private.json").read_text())
-            self.assertIn("Correzione applicata", state["next_step"])
+            self.assertIn("Repair applied", state["next_step"])
             self.assertIn("policy.py", state["actions"][0])
             self.assertNotIn("policy.py", Path("metrics.json").read_text())
             self.assertNotIn("Fix add", Path("metrics.json").read_text())
