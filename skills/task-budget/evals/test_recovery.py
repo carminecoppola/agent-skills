@@ -39,6 +39,6 @@ class RecoveryTests(unittest.TestCase):
             validate(self.path)
 
     def test_unconfirmed_requires_review(self):
-        self.record.note("Stato da verificare")
+        self.record.note("Unconfirmed")
         with self.assertRaises(ValueError):
             resume_prompt(validate(self.path))

@@ -118,7 +118,7 @@ class Repair(Focused):
             raise ValueError("No changes proposed")
         self.write_proposal()
         if guard.check():
-            return 2, "Test locale saltato · limite osservato"
+            return 2, "Local test skipped · observed limit"
         if record:
             record.event("test_start")
         self.test_result, output = self.test_job()()

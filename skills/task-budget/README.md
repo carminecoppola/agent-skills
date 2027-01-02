@@ -199,9 +199,9 @@ The local checkpoint records the goal, the latest completed message, observed fi
 
 ## Measurement and limits
 
-For each available plan window the controller fixes a threshold at startup. With 20% used and a 5% budget, the threshold is 24% used. The first window to reach its threshold triggers an interruption request. The controller also requests interruption after 30 seconds without observed progress by default. A turn can finish before the first update or during interruption. Plan usage is shared across sessions, and a displayed change of zero can hide consumption.
+For each available plan window the controller fixes a threshold at startup. With 20% used and a 5% budget, the threshold is 24% used. The first window to reach its threshold triggers an interruption request. The controller also requests interruption after 30 seconds without observed progress by default. A turn can finish before the first update or during interruption. Plan usage is shared across sessions, and a displayed change of zero can hide consumption. Whole-number readings are coarse when little quota is left. With 95% used, a 5% budget can only stop at 96%, which is 20% of what is left. The controller warns when this at least doubles the chosen share. Use `--max-tokens` for a finer limit.
 
-The controller writes model text to stdout and an Italian summary to stderr. Add `--report budget.html` to save a standalone HTML report alongside the terminal summary. Choose a new file name. The report compares 5% and 10% thresholds against the same account reading. The effective quota target also reflects any configured reserve.
+The controller writes model text to stdout and a short summary to stderr. Add `--report budget.html` to save a standalone HTML report alongside the terminal summary. Choose a new file name. The report compares 5% and 10% thresholds against the same account reading. The effective quota target also reflects any configured reserve.
 
 Exit code 0 means the turn completed below the observed thresholds and any required verification passed. Code 2 indicates interruption, an incomplete turn, a reached threshold, missing token events with a token limit, a focused editing session with no proposed edit or a missing or failed requested test. Code 1 indicates a controller error, unavailable quota or unconfirmed status.
 
